@@ -8,7 +8,8 @@ Clicking a row opens a small chat panel under it (SisterPanel, a focusable windo
 few messages and a reply field. Enter sends {"event":"sister_reply","id","text"} (main: JobManager.tell). A
 NeedsYou job shows its question inline with answer chips, and the chips and the field send
 {"event":"sister_answer","id","text"} (main: JobManager.answer). "Open in Jobs" sends {"event":"job_click","id"}.
-Esc or a click outside closes the panel. The dock takes clicks only on its rows (setMask).
+"Diary" sends {"event":"sister_diary","id"} (main: jobs.open_diary opens
+data/jobs/sisters/<key>-diary.md). Esc or a click outside closes the panel. The dock takes clicks only on its rows (setMask).
 
     {"op":"task","id":"j1","title":"Remove the date","who":"Merope","color":"#9DB8FF","state":"Working",
      "line":"Looking at the bar config","steps":[{"id":"toolu_1","label":"Reading the config","state":"run"}],
@@ -371,7 +372,13 @@ class SisterPanel(QWidget):
                            objectName="link")
         self.link.setFont(_font(11))
         self.link.linkActivated.connect(lambda _h: self._open_jobs())
+        self.diary = QLabel('<a href="diary" style="color:%s;text-decoration:none">Diary</a>' % brand.MIST,
+                            objectName="link")
+        self.diary.setFont(_font(11))
+        self.diary.setToolTip("What she did, one line per finished job")
+        self.diary.linkActivated.connect(lambda _h: self._open_diary())
         head.addWidget(self.who, 1)
+        head.addWidget(self.diary, 0, Qt.AlignRight)
         head.addWidget(self.link, 0, Qt.AlignRight)
         lay.addLayout(head)
         self.msgs_box = QVBoxLayout()
@@ -421,6 +428,7 @@ class SisterPanel(QWidget):
         name = self.card.get("who") or "Merope"
         self.who.setText(f"{name} · {self.card.get('title') or ''}")
         self.who.setStyleSheet("color: %s;" % (self.card.get("color") or brand.STARLIGHT))
+        self.diary.setVisible(self.card.get("kind") != "task")     # Merope's own tasks have no diary
         while self.msgs_box.count():
             w = self.msgs_box.takeAt(0).widget()
             if w is not None:
@@ -474,6 +482,11 @@ class SisterPanel(QWidget):
     def _sent(self, text):
         self.sent.append({"from": "you", "text": text})
         self.set_card(self.card)
+
+    def _open_diary(self):
+        if self.jid:
+            self.emit({"event": "sister_diary", "id": self.jid})
+        self.close_panel()
 
     def _open_jobs(self):
         if self.jid:

@@ -14,6 +14,13 @@ Merope adapts ideas and small pieces of code from these open-source projects (MI
 
 Also from Suparagent (Apache-2.0): `merope/permits.py` is modified from `backend/app/computers/grants.py`
 (one-use permits over a canonical key of the tool and its exact arguments).
+`merope/memory_recall.py` is modified from `backend/app/services/memory_recall.py`, `memory_budget.py`,
+`memory_entries.py`, `memory_proposals.py` and `agent_memory.py` (recall by shared words in front of the message,
+archiving the oldest log items past a budget, lasting-statement detection, secret redaction).
+`merope/fence.py` is modified from `backend/app/team/fence.py` and the `redact_secrets` part of
+`backend/app/services/agent_memory.py` (outside text fenced before it reaches a sister's prompt). `merope/team.py`
+imitates `backend/app/team/jobs.py` (delegate, resume once with all results) and `backend/app/team/setup.py` (a team
+plan the user approves or undoes); no code copied there.
 `merope/routine_schedule.py` is modified from `backend/app/services/routine_schedule.py` (weekday and cron schedules
 in a time zone, next run, missed runs, plain-language summary; its own cron reader replaces APScheduler).
 

@@ -1,5 +1,8 @@
 """Backend for pages/Memory.qml: profile, answer style, recently learned, the interview, and the memories list
-(filter by source, search, add, edit, forget, forget everything, pause learning).
+(filter by source, search, add, edit, forget, forget everything, pause learning). With the two-tier layout
+(app.memory_tiers / app.memory_queue, merope/memory_profile.py + memory_tidy.py) also: standing instructions,
+suggestions waiting for the user's OK (approve / reject each), undo the last memory change, and importing memories
+from another assistant (copy the prompt, paste its answer).
 
 MemoryStore.listeners and Learner.listeners (called after every change, on any thread) hop to the GUI thread with
 app.ui and refresh (coalesced). No polling. Without app.learner (tests, preview) a memory-only Learner is used.
@@ -41,6 +44,9 @@ class MemoryBackend(QObject):
         self._counts = {k: 0 for k in FILTERS}
         self._profile, self._chips, self._feed, self._interview = [], [], [], {}
         self._profile_text = ""
+        self.tiers = getattr(app, "memory_tiers", None)
+        self.queue = getattr(app, "memory_queue", None)
+        self._proposals, self._instructions, self._last_change = [], [], ""
         self._model = DictListModel(roles=["id", "text", "when", "uses", "created", "source", "sourceLabel",
                                            "category", "confidence"], parent=self)
         self._timer = QTimer(self, singleShot=True, interval=40)
@@ -49,6 +55,8 @@ class MemoryBackend(QObject):
             store.listeners.append(self._on_change)
         if self.learner is not None:
             self.learner.listeners.append(self._on_change)
+        if self.tiers is not None:
+            self.tiers.listeners.append(self._on_change)
         self.refresh()
 
     # ---- store / learner -> UI
@@ -91,6 +99,8 @@ class MemoryBackend(QObject):
             hints = {q["key"]: q["hint"] for q in INTERVIEW}
             with lr.lock:
                 edited = set(lr.profile_user)
+            if self.tiers is not None:
+                edited = {k for k, v in eff.items() if v}
             self._profile = [{"key": k, "label": PROFILE_LABELS[k], "value": eff.get(k, ""), "auto": auto.get(k, ""),
                               "edited": k in edited, "hint": hints.get(k, "")} for k in PROFILE_FIELDS]
             self._profile_text = lr.profile_text()
@@ -98,6 +108,15 @@ class MemoryBackend(QObject):
             self._feed = [{"id": f["id"], "text": f["text"], "merged": bool(f.get("merged")),
                            "when": ago(f.get("at"), now)} for f in lr.recently_learned()]
             self._interview = lr.interview_state()
+        if self.tiers is not None:
+            from ..memory_profile import describe
+            self._instructions = list(self.tiers.profile.snapshot()["instructions"])
+            rec = self.tiers.history.last_undoable()
+            self._last_change = describe(rec) if rec else ""
+        if self.queue is not None:
+            self._proposals = [{"id": p["id"], "summary": p["summary"], "kind": p.get("kind", ""),
+                                "source": p.get("source", ""), "when": ago(p.get("at"), now)}
+                               for p in self.queue.pending()]
         self.changed.emit()
 
     # ---- properties
@@ -177,6 +196,84 @@ class MemoryBackend(QObject):
         return dict(self._interview)
 
     interview = Property("QVariantMap", _get_interview, notify=changed)
+
+    def _get_tiered(self):
+        return self.tiers is not None
+
+    tiered = Property(bool, _get_tiered, constant=True)
+
+    def _get_proposals(self):
+        return list(self._proposals)
+
+    proposals = Property("QVariantList", _get_proposals, notify=changed)
+
+    def _get_instructions(self):
+        return list(self._instructions)
+
+    instructions = Property("QVariantList", _get_instructions, notify=changed)
+
+    def _get_last_change(self):
+        return self._last_change
+
+    lastChange = Property(str, _get_last_change, notify=changed)
+
+    # ---- two-tier: suggestions, undo, instructions, import
+    @Slot(str, result=str)
+    def approve(self, pid: str) -> str:
+        msg = self.queue.approve(pid, by="user")[1] if self.queue is not None else ""
+        self.refresh()
+        return msg
+
+    @Slot(str, result=str)
+    def reject(self, pid: str) -> str:
+        msg = self.queue.reject(pid, by="user")[1] if self.queue is not None else ""
+        self.refresh()
+        return msg
+
+    @Slot(result=str)
+    def undoLast(self) -> str:
+        msg = self.tiers.undo_last(by="user")[1] if self.tiers is not None else ""
+        self.refresh()
+        return msg
+
+    @Slot(str, result="QVariantMap")
+    def addInstruction(self, text: str):
+        if self.tiers is None:
+            return {"ok": False, "message": "Memory is off."}
+        ok, msg = self.tiers.profile.add_instruction(text, by="user")
+        self.refresh()
+        return {"ok": ok, "message": msg}
+
+    @Slot(int)
+    def removeInstruction(self, i: int):
+        if self.tiers is not None:
+            self.tiers.profile.remove_instruction(int(i), by="user")
+            self.refresh()
+
+    @Slot(result=str)
+    def exportPrompt(self) -> str:
+        from ..memory_tidy import EXPORT_PROMPT
+        return EXPORT_PROMPT
+
+    @Slot(result=bool)
+    def copyExportPrompt(self) -> bool:
+        try:
+            from PySide6.QtGui import QGuiApplication
+            QGuiApplication.clipboard().setText(self.exportPrompt())
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    @Slot(str, result="QVariantMap")
+    def importText(self, text: str):
+        if self.tiers is None or self.queue is None:
+            return {"ok": False, "message": "Memory import needs the new memory layout."}
+        from ..memory_tidy import import_text
+        q, s = import_text(self.tiers, self.queue, text)
+        self.refresh()
+        if not q:
+            return {"ok": False, "message": "Nothing new to import." + (f" {s} skipped." if s else "")}
+        return {"ok": True, "message": f"{q} waiting for your OK below." + (f" {s} skipped." if s else "")}
 
     # ---- memories (GUI thread; the store writes a small JSON file)
     @Slot(str)

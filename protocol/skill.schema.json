@@ -321,8 +321,55 @@
             "mcp",
             "ax",
             "dom",
+            "apppage",
             "vision"
           ]
+        },
+        "app": {
+          "type": "string",
+          "description": "apppage: the app key (whatsapp, teams, discord, slack or one in config apppage.apps)."
+        },
+        "page_steps": {
+          "type": "array",
+          "minItems": 1,
+          "description": "apppage: read and safe-action steps only (merope/apppage.py AppPage.OPS).",
+          "items": {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "enum": [
+                  "snapshot",
+                  "read_text",
+                  "find",
+                  "click",
+                  "type",
+                  "press"
+                ]
+              },
+              "ref": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
         },
         "when": {
           "$ref": "#/$defs/Condition"
@@ -508,6 +555,26 @@
             },
             "required": [
               "steps"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "apppage"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 3
+              }
+            },
+            "required": [
+              "app",
+              "page_steps"
             ]
           }
         },

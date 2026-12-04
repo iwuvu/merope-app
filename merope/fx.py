@@ -1238,6 +1238,70 @@ class NoteMark(Mark):
         p.restore()
 
 
+class PhotoMark(Mark):
+    """A real photo (merope/photos.py): the picture in a rounded night card, a caption and its credit underneath;
+    it rises and fades in, like a card being laid down. The photo keeps its aspect inside the box it is given."""
+
+    PAD, CORNER, CAP_H = 8.0, 14.0, 40.0
+
+    def __init__(self, rect: QRectF, path, caption, credit, start):
+        super().__init__(start, 0.45)
+        self.img = QImage(str(path or ""))
+        self.caption = str(caption or "")[:80]
+        self.credit = str(credit or "")[:140]
+        if not self.img.isNull():
+            iw = max(40.0, rect.width() - 2 * self.PAD)
+            ih = iw * self.img.height() / max(1, self.img.width())
+            ih = min(ih, max(60.0, rect.height() - 2 * self.PAD - self.CAP_H))
+            iw = min(iw, ih * self.img.width() / max(1, self.img.height()))
+            rect = QRectF(rect.x(), rect.y(), iw + 2 * self.PAD, ih + 2 * self.PAD + self.CAP_H)
+            self.scaled = self.img.scaled(int(iw * 2), int(ih * 2), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        else:
+            self.scaled = None
+        self.rect = rect
+        self.local = QRectF(0, 0, rect.width(), rect.height())
+
+    def bounds(self):
+        return self.rect.adjusted(-24, -24, 24, 34)
+
+    def paint(self, p, now, dpr):
+        if now < self.start or self.scaled is None:
+            return
+        k = min(1.0, (now - self.start) / self.dur)
+        a = self.erase_alpha(now) * EASE_OUT(k)
+        if a <= 0:
+            return
+        r = self.local
+        p.save()
+        p.setOpacity(a)
+        p.translate(self.rect.x(), self.rect.y() + 10.0 * (1.0 - EASE_OUT(k)))
+        img, off = shadow_of(r, self.CORNER, 9.0, 120, dpr, dy=6)
+        p.drawImage(off, img)
+        card = QPainterPath()
+        card.addRoundedRect(r, self.CORNER, self.CORNER)
+        p.fillPath(card, QColor(17, 17, 19, 242))
+        p.setPen(QPen(QColor(255, 255, 255, 20), 1))
+        p.drawPath(card)
+        pic = QRectF(self.PAD, self.PAD, r.width() - 2 * self.PAD, r.height() - 2 * self.PAD - self.CAP_H)
+        clip = QPainterPath()
+        clip.addRoundedRect(pic, self.CORNER - 4, self.CORNER - 4)
+        p.save()
+        p.setClipPath(clip)
+        p.drawImage(pic, self.scaled)
+        p.restore()
+        p.setPen(QColor(236, 236, 239))
+        p.setFont(ui_font(13, QFont.DemiBold))
+        fm = QFontMetricsF(p.font())
+        cap = QRectF(self.PAD + 2, pic.bottom() + 5, pic.width() - 4, 18)
+        p.drawText(cap, Qt.AlignLeft | Qt.AlignVCenter, fm.elidedText(self.caption, Qt.ElideRight, cap.width()))
+        p.setPen(QColor(144, 147, 160))
+        p.setFont(ui_font(10))
+        fm = QFontMetricsF(p.font())
+        cr = QRectF(self.PAD + 2, cap.bottom(), pic.width() - 4, 15)
+        p.drawText(cr, Qt.AlignLeft | Qt.AlignVCenter, fm.elidedText(self.credit, Qt.ElideRight, cr.width()))
+        p.restore()
+
+
 class ChartMark(Mark):
     """bar or line chart on a night panel, drawn progressively; the best value shines gold."""
 
@@ -2184,7 +2248,7 @@ def screen_for(left, top, w, h):
 
 # Explaining pieces: they stay where they were drawn (never follow a page scroll, never "scrolled out of view"),
 # and so does everything drawn on a card ("in": its id). HeyClicky: "Cards and what is on them stay."
-PINNED_TYPES = {"card", "spotlight", "legend", "graph", "plot", "timeline", "flow", "steps", "figure", "chart", "note",
+PINNED_TYPES = {"card", "photo", "spotlight", "legend", "graph", "plot", "timeline", "flow", "steps", "figure", "chart", "note",
                 "button", "sketch", "svg"}
 CLOSE_HIT = 9.0    # DIP around a card's red title dot that closes it
 PICK_GAP = 1.2     # seconds between two figure_pick events (a double click resets the view instead)
@@ -2477,6 +2541,17 @@ class Canvas(QWidget):
             elif t == "note":
                 x, y = self._xy(m["x"], m["y"])
                 mk = NoteMark(x, y, str(m.get("text", "")), start, rng, QRectF(self.rect()))
+            elif t == "photo":   # a real photo, already downloaded by the main app (merope/photos.py)
+                x, y = self._xy(m.get("x", 660), m.get("y", 90))
+                w = float(m.get("w", 300)) / 1000 * self.width()
+                h = float(m.get("h", 400)) / 1000 * self.height()
+                w, h = min(max(w, 140.0), self.width() - 24), min(max(h, 120.0), self.height() - 24)
+                x, y = min(max(x, 12), self.width() - w - 12), min(max(y, 12), self.height() - h - 12)
+                mk = PhotoMark(QRectF(x, y, w, h), m.get("path"), m.get("caption") or m.get("title"),
+                               m.get("credit"), start)
+                if mk.scaled is None:
+                    print(f"[fx] photo not readable: {m.get('path')}", file=sys.stderr, flush=True)
+                    return
             elif t == "chart":
                 x, y = self._xy(m["x"], m["y"])
                 w = float(m.get("w", 260)) / 1000 * self.width()

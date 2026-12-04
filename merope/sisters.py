@@ -92,18 +92,25 @@ def _ago(t: float, now: float) -> str:
 
 
 def prompt_block(key: str, name: str, base: Path | None = None, now: float | None = None) -> str:
+    """Her notes go back into her prompt fenced (merope/fence.py line): they were written by a model from her old
+    output, so a line there can't pass as an instruction and a key she once copied doesn't travel on."""
+    from . import fence
+
+    def fenced(v, n):
+        return fence.text(fence.line(v, n), n + 1)
     now = time.time() if now is None else now
     d = notebook(key, base)
     lines = []
     imps = d["impressions"][-IN_PROMPT_IMPRESSIONS:]
     if imps:
         lines.append(f"\n{name}'s own notes about the user (yours, private; your sisters keep their own):")
-        lines += [f"- {i['text']}" for i in imps]
+        lines += [f"- {fenced(i['text'], 280)}" for i in imps]
     work = d["work"][-IN_PROMPT_WORK:]
     if work:
         lines.append("Your last pieces of work for them:")
-        lines += [f"- {_ago(w.get('t'), now)}: {w.get('title') or 'a job'} ({w.get('outcome', 'Done').lower()})"
-                  + (f": {w['summary']}" if w.get("summary") else "") for w in work]
+        lines += [f"- {_ago(w.get('t'), now)}: {fenced(w.get('title') or 'a job', 120)} "
+                  f"({str(w.get('outcome', 'Done')).lower()})"
+                  + (f": {fenced(w['summary'], 240)}" if w.get("summary") else "") for w in work]
     lines.append("Think about the user as you work: what they care about, how they like things, how this fits "
                  "what you know. Finish with IMPRESSION: one line in your own voice on what you noticed about "
                  "them this time (or none). Keep it kind and useful; never secrets, passwords or health details.")

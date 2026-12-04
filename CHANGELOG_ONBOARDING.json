@@ -2,6 +2,25 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "1.6.2",
+      "date": "2026-12-04",
+      "summary": "Sisters work as a team, memory has a profile and a nightly tidy you approve, photos and Replay in answers.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Make a team",
+          "prompt": "Make me a team to plan a weekend trip to Salalah.",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Review memory",
+          "prompt": "Walk me through your memory suggestions.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
       "version": "1.6.1",
       "date": "2026-12-04",
       "summary": "Simpler settings and tray, an Ask Merope bar (Ctrl+Alt+Space), tap to talk, smarter routines with a morning brief, and safer screen control.",

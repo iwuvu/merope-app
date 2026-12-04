@@ -38,8 +38,13 @@ Item {
         Connections { target: card; function onVisibleChanged() { if (card.visible) ink.requestPaint() } }
         onSrcChanged: if (src !== "") loadImage(src); else requestPaint()
         onImageLoaded: requestPaint()
-        Component.onCompleted: if (src !== "") loadImage(src)
-        Connections { target: card; function onMarksChanged() { ink.requestPaint() } }
+        Component.onCompleted: { if (src !== "") loadImage(src); loadPhotos() }
+        Connections { target: card; function onMarksChanged() { ink.loadPhotos(); ink.requestPaint() } }
+        function loadPhotos() {   // real photos (merope/photos.py): file URLs the chat backend added
+            var ms = card.marks || []
+            for (var i = 0; i < ms.length; ++i)
+                if (ms[i].type === "photo" && ms[i].url && !isImageLoaded(ms[i].url)) loadImage(ms[i].url)
+        }
 
         // Context2D only takes installed family names ("Segoe UI Variable Text" is a style, not a family)
         readonly property string handFont: pick([Theme.fontHand, "Segoe Print", "Segoe UI"])
@@ -141,6 +146,15 @@ Item {
                     ctx.beginPath(); ctx.roundedRect(qx, qy, pw, ph, ph / 2, ph / 2); ctx.fill(); ctx.stroke()
                     ctx.fillStyle = Theme.starCore
                     ctx.fillText(bt, qx + 8 * s, qy + ph * 0.68)
+                } else if (t === "photo") {
+                    var phx = px(m.x), phy = py(m.y), phw = px(m.w || 300), phh = py(m.h || 300)
+                    ctx.save()
+                    ctx.beginPath(); ctx.roundedRect(phx, phy, phw, phh, 5 * s, 5 * s); ctx.clip()
+                    ctx.fillStyle = Qt.rgba(0.067, 0.067, 0.075, 0.95)
+                    ctx.fillRect(phx, phy, phw, phh)
+                    if (m.url && isImageLoaded(m.url))
+                        ctx.drawImage(m.url, phx + 2 * s, phy + 2 * s, phw - 4 * s, Math.max(4, phh - 14 * s))
+                    ctx.restore()
                 } else if (t === "chart") {
                     var chx = px(m.x), chy = py(m.y), chw = px(m.w || 260), chh = py(m.h || 200)
                     ctx.fillStyle = Qt.rgba(0.035, 0.047, 0.14, 0.85)

@@ -25,20 +25,25 @@ class Asks:
     def pending(self) -> bool:
         return self.cur is not None
 
-    def ask(self, question: str, options=(), cancelled=None, speak: bool = True):
-        """The user's answer (an option's text or their own words), or None when cancelled."""
+    def ask(self, question: str, options=(), cancelled=None, speak: bool = True, detail: str = ""):
+        """The user's answer (an option's text or their own words), or None when cancelled. detail: longer text
+        shown in the card's scrolling box (team.py's plan card)."""
         question = " ".join(str(question or "").split())
         options = [str(o) for o in (options or ()) if str(o).strip()][:6]
         cancelled = cancelled or (lambda: False)
         q = self.app.__dict__.get("consents") if hasattr(self.app, "__dict__") else None
         q = q if q is not None and hasattr(q, "request_ask") else None
         if q is not None:
-            rid, done, box = q.request_ask(question, options)
+            try:
+                rid, done, box = q.request_ask(question, options, detail) if detail else q.request_ask(question,
+                                                                                                    options)
+            except TypeError:   # an older ConsentQueue without the detail box
+                rid, done, box = q.request_ask(question + ("\n\n" + detail if detail else ""), options)
         else:
             rid, done, box = f"a{time.monotonic_ns()}", threading.Event(), {}
         with _lock:
             self.cur = {"id": rid, "done": done, "box": box, "question": question, "options": options, "q": q}
-        print(f"[ask] {question} {options or ''}", flush=True)
+        print(f"[ask] {question} {options or ''}" + (f"\n{detail}" if detail else ""), flush=True)
         try:
             if speak and hasattr(self.app, "speak"):
                 self.app.speak(question)
@@ -120,7 +125,9 @@ def get(app) -> Asks:
     return a
 
 
-def ask(app, question, options=(), cancelled=None, speak=True):
+def ask(app, question, options=(), cancelled=None, speak=True, detail=""):
+    if detail:
+        return get(app).ask(question, options, cancelled, speak, detail)
     return get(app).ask(question, options, cancelled, speak)
 
 

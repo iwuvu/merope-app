@@ -506,13 +506,14 @@ class ConsentQueue(QObject):
             done.wait()
         return box.get("r", "deny")
 
-    def request_ask(self, question, options=()) -> tuple:
+    def request_ask(self, question, options=(), detail="") -> tuple:
         """A question card (kind "ask"): option buttons and a text box. Non-blocking: returns (id, event, box);
-        box["r"] gets the answer text ("" = cancelled). merope/askuser.py waits on it and also answers it by voice."""
+        box["r"] gets the answer text ("" = cancelled). merope/askuser.py waits on it and also answers it by voice.
+        detail: longer text in the card's scrolling box (merope/team.py's plan card)."""
         rid = uuid.uuid4().hex[:10]
         done, box = threading.Event(), {}
         self._waits[rid] = (done, box)
-        item = {"id": rid, "kind": "ask", "title": str(question), "detail": "", "allowLabel": "",
+        item = {"id": rid, "kind": "ask", "title": str(question), "detail": str(detail or ""), "allowLabel": "",
                 "options": [str(o) for o in (options or ()) if str(o).strip()][:6], "canAlways": False,
                 "canLater": False}
         if _on_gui_thread():

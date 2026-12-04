@@ -75,9 +75,23 @@ class Orchestrator:
         self.recorder: Any = None
         self.router = Router(self.motor, emit=self.broadcast, mcp=self.mcp, http=self.http,
                              confirm=self.confirm, promotion=self.promotion, data_dir=data_dir,
-                             ax_driver=self.ax_driver)
+                             ax_driver=self.ax_driver, apppage=self._apppage())
 
     # -- optional subsystems (each degrades to "not available" instead of crashing) ---------------------------
+    def _apppage(self) -> Any:
+        """Tier 3 app-page route (merope/apppage.py), only when config apppage.enabled. Questions go to the Halo
+        gate: a yes picks the first option ("reopen it" / "restart it normally")."""
+        try:
+            from .config import ROOT
+            cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8")).get("apppage") or {}
+            if not cfg.get("enabled"):
+                return None
+            from .apppage import AppPages, RouterPort
+            return RouterPort(AppPages(cfg, self.data_dir),
+                              ask=lambda q, opts: opts[0] if self.confirm(q, {"risk": "external"}) else None)
+        except Exception:
+            return None
+
     def _connect_motor(self) -> Any:
         if os.environ.get("MEROPE_NO_MOTOR"):
             return None

@@ -217,6 +217,7 @@ Page {
                 onCopyRequested: (t) => Merope.copy(t)
                 onAskRequested: (t) => { view.stick = true; page.chat.send(t) }
                 onDrawingOpened: viewer.show(cell.model.imageUrl || "", cell.model.drawing || ({}))
+                onReplayRequested: page.chat.replay(cell.model.id)
             }
             Rectangle {   // a chat search result, flashed once
                 anchors.fill: msg

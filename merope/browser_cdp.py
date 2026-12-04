@@ -671,6 +671,16 @@ class Browser:
         self.current = tab.tid
         return tab
 
+    def attach_target(self, target_id: str, url: str = "") -> Tab:
+        """Attach to one known page target as a handed-over tab (apppage.py: a desktop app's own page). It is never
+        Merope's tab, so close_tab only lets go of it."""
+        with self.lock:
+            for t in self.tabs.values():
+                if t.target_id == target_id and not t.closed:
+                    self.current = t.tid
+                    return t
+            return self._attach(target_id, "user", url)
+
     def _targets(self) -> list[dict]:
         return [t for t in self.call("Target.getTargets").get("targetInfos", []) if t.get("type") == "page"]
 

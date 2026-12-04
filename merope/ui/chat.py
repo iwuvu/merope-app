@@ -9,6 +9,9 @@ Events arrive on the app bus as `app.chat(kind, **fields)` (= `app.emit("chat", 
     marks     turn, count, marks?, image?               "Drew N marks"; marks (normalized 0-1000 list) and image
                                                         (base64 JPEG of the turn's screenshot) keep the drawing in
                                                         the chat: a ~480 px thumbnail in data/chats/img/
+    lesson    turn, lesson, clips?                      the turn's beats (SAY lines + word timings + marks + screen)
+                                                        and voice clips, kept for Replay (merope/lessons.py):
+                                                        data/chats/lessons/<name>.json (+ WAVs); drawing.lesson
     next      turn, items                               suggested follow-ups (NEXT lines): pills under the reply
     aside     turn, who, text                           the other companion's short line (merope/companions.py): its
                                                         own small bubble under the reply
@@ -117,13 +120,25 @@ def normalize_marks(marks) -> list[dict]:
                 d["frame"] = [round(float(v), 1) for v in fr]
             except (TypeError, ValueError):
                 pass
-        t = m.get("text") or m.get("title") or m.get("label")
+        t = m.get("text") or m.get("title") or m.get("label") or m.get("caption")
         if t:
             d["text"] = str(t)[:60]
+        if d["type"] == "photo" and m.get("file"):   # the picture itself (data/photos/<file>)
+            d["file"] = str(m["file"])
         out.append(d)
         if len(out) >= MAX_DRAWN:
             break
     return out
+
+
+def photo_attachments(marks) -> list[dict]:
+    """Real photos a turn showed (merope/photos.py), kept under the reply with their credit."""
+    out = []
+    for m in marks or []:
+        if isinstance(m, dict) and m.get("type") == "photo" and m.get("file") and \
+                all(a.get("file") != m["file"] for a in out):
+            out.append({k: str(m.get(k) or "") for k in ("file", "caption", "credit", "source", "licence", "author")})
+    return out[:6]
 
 
 def save_thumbnail(b64: str, path: Path, width: int = THUMB_W) -> tuple[int, int] | None:
@@ -212,6 +227,7 @@ class ChatStore:
         self.session: dict = self._blank()
         self.index: dict[str, dict] = {}  # id -> {id, title, created, updated, count}
         self._turns: dict = {}            # turn id -> assistant message id (current session)
+        self._lessons: dict = {}          # name -> lesson, when there is no folder (tests, the preview)
         self.active_turn = None
         self._seq = 0
         self._load_index()
@@ -339,6 +355,8 @@ class ChatStore:
                     (self.folder / f"{sid}.json").unlink(missing_ok=True)
                     for img in (self.folder / "img").glob(f"{sid}-*.jpg"):
                         img.unlink(missing_ok=True)
+                    from .. import lessons
+                    lessons.delete(self.folder, sid)
                 except OSError:
                     traceback.print_exc()
             if sid == self.session["id"]:
@@ -509,12 +527,47 @@ class ChatStore:
         if not drawn:
             return
         drawing = {"marks": drawn, "image": "", "w": 16, "h": 9}
+        photos = photo_attachments(marks)
+        if photos:
+            drawing["photos"] = photos
         if image and self.folder:
             name = f"{self.session['id']}-t{turn}-{uuid.uuid4().hex[:4]}.jpg"
             size = save_thumbnail(image, self.folder / "img" / name)
             if size:
                 drawing.update(image=f"img/{name}", w=size[0], h=size[1])
         m["drawing"] = drawing
+
+    def _on_lesson(self, turn=None, lesson=None, clips=None, **_):
+        """Keep the turn's beats for Replay: lessons/<name>.json (+ voice WAVs), named in drawing.lesson."""
+        m = self._reply(turn, create=False)
+        if m is None or not isinstance(lesson, dict) or not lesson.get("beats"):
+            return False
+        from .. import lessons
+        name = lessons.name_for(self.session["id"], turn, uuid.uuid4().hex[:4])
+        drawing = m.get("drawing") if isinstance(m.get("drawing"), dict) else None
+        if drawing is None:
+            drawing = m["drawing"] = {"marks": [], "image": "", "w": 16, "h": 9}
+        if not self.folder:
+            self._lessons[name] = lesson    # in memory (no folder): replayable this run only
+        else:
+            try:
+                lessons.save_audio(self.folder, name, lesson, clips or {})
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+                return False
+        drawing["lesson"] = name
+
+    def lesson(self, msg_id: str) -> tuple[dict | None, Path | None]:
+        """(the kept lesson of a reply, the chats folder) for Replay; (None, None) when it has none."""
+        with self.lock:
+            m = next((x for x in self.session["messages"] if x.get("id") == msg_id), None)
+            name = ((m or {}).get("drawing") or {}).get("lesson") if m else None
+            if not name:
+                return None, None
+            if name in self._lessons:
+                return self._lessons[name], None
+        from .. import lessons
+        return (lessons.load(self.folder, name), self.folder) if self.folder else (None, None)
 
     def _on_next(self, items=None, turn=None, **_):
         m = self._reply(turn, create=False)
@@ -699,6 +752,9 @@ class ChatBackend(QObject):
             m["showNext"] = bool(suggest and i == last_reply and m["next"] and not m["streaming"])
             d = m.get("drawing") or {}
             m["drawing"] = dict(d) if isinstance(d, dict) else {}
+            if m["drawing"].get("photos") or any(k.get("type") == "photo" for k in m["drawing"].get("marks") or []
+                                                 if isinstance(k, dict)):
+                m["drawing"] = self._photo_urls(m["drawing"])
             m["imageUrl"] = self._image_url(m["drawing"].get("image"))
         self._messages.set_items(msgs)
         now = self.store.clock()
@@ -720,6 +776,22 @@ class ChatBackend(QObject):
     def _next_steps_on(self) -> bool:
         from ..protocol import next_steps_on
         return next_steps_on(getattr(self.app, "cfg", None))
+
+    @staticmethod
+    def _photo_urls(d: dict) -> dict:
+        """file names -> file:// URLs for QML (copies: the stored record keeps plain names)."""
+        from PySide6.QtCore import QUrl
+        from ..photos import CACHE
+
+        def url(f):
+            p = CACHE / str(f or "")
+            return QUrl.fromLocalFile(str(p)).toString() if f and p.is_file() else ""
+        d = dict(d)
+        d["photos"] = [dict(a, url=url(a.get("file"))) for a in d.get("photos") or [] if isinstance(a, dict)]
+        d["photos"] = [a for a in d["photos"] if a["url"]]
+        d["marks"] = [dict(k, url=url(k.get("file"))) if isinstance(k, dict) and k.get("type") == "photo" else k
+                      for k in d.get("marks") or []]
+        return d
 
     def _image_url(self, rel) -> str:
         if not rel or not self.store.folder:
@@ -807,6 +879,36 @@ class ChatBackend(QObject):
             self.app.ask(text, typed=True)
         except TypeError:  # an app without typed turns (the preview stub)
             self.app.ask(text)
+
+    @Slot(str, result=bool)
+    def replay(self, msg_id: str) -> bool:
+        """The Replay button on a reply's drawing: its beats again over the screen, in the same voice."""
+        if self.store.active_turn is not None:
+            self._toast("Wait till she's finished, then replay it")
+            return False
+        lesson, folder = self.store.lesson(msg_id)
+        if not lesson:
+            self._toast("This drawing can't be replayed")
+            return False
+        fn = getattr(self.app, "replay_lesson", None)
+        if fn is None:
+            from .. import lessons
+            fn = lambda les, fo: lessons.replay(self.app, les, fo)   # noqa: E731
+        threading.Thread(target=lambda: self._run_replay(fn, lesson, folder), daemon=True, name="replay").start()
+        return True
+
+    @staticmethod
+    def _run_replay(fn, lesson, folder):
+        try:
+            fn(lesson, folder)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+
+    def _toast(self, text):
+        try:
+            self.app.bridge.toast(text, "info")
+        except Exception:  # noqa: BLE001
+            pass
 
     @Slot()
     def stop(self):

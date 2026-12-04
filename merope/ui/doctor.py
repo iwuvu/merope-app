@@ -286,6 +286,25 @@ def check_mac_permissions(app):
                  f"Open {MAC_PERMISSION_NAMES[missing[0]]}")
 
 
+def check_apppage(app):
+    """Read-only: can Merope use the app's own page (Electron / WebView2 debug port) for the apps installed here?
+    Never relaunches anything (apppage.AppPages.probe)."""
+    from .. import apppage
+    cfg = (getattr(app, "cfg", None) or {}).get("apppage") or {}
+    try:
+        rows = [r for r in apppage.AppPages(cfg).probe_all() if r["state"] != "skip" or r.get("engine")]
+    except Exception as e:  # noqa: BLE001
+        return _fail(f"Couldn't look at the apps ({str(e)[:80]})", state="warn")
+    if not rows:
+        return _skip("No Electron or WebView2 app found (WhatsApp, Teams, Discord, Slack)")
+    detail = "; ".join(f"{r['title']}: {r['detail']}" for r in rows)
+    if not cfg.get("enabled"):
+        return _skip("Off. " + detail)
+    if any(r["state"] == "fail" for r in rows):
+        return _fail(detail, state="warn")
+    return _ok(detail) if all(r["state"] == "ok" for r in rows) else _fail(detail, state="warn")
+
+
 CHECKS = [  # (id, title, subtitle, fn)
     ("ollama", "Ollama", "Local models need the Ollama app running", check_ollama),
     ("model_installed", "Local model", "The model you chose is downloaded", check_model_installed),
@@ -296,6 +315,8 @@ CHECKS = [  # (id, title, subtitle, fn)
     ("speech", "Speech and voice", "Speech-to-text and Merope's voice", check_speech),
     ("overlay", "Notch and cursor", "The overlay process that draws on your screen", check_overlay),
     ("hotkeys", "Shortcuts", "Your talk and stop keys", check_hotkeys),
+    ("apppage", "App pages", "Can I work inside WhatsApp, Teams or Discord's own page? (no restart)",
+     check_apppage),
 ]
 if IS_MAC:
     CHECKS.insert(0, ("mac_permissions", "macOS permissions", "Accessibility, Screen Recording, Input Monitoring",

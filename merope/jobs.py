@@ -159,6 +159,9 @@ class JobManager:
         r = next((x for x in self.routines if rid and x.get("id") == rid), None)
         if r and r.get("mode"):
             mode = core.stricter_mode(mode, r["mode"])
+        floor = (job or {}).get("mode_floor")      # a helper never gets more than the sister who asked her (team.py)
+        if floor:
+            mode = core.stricter_mode(mode, floor)
         return mode
 
     def live_on(self) -> bool:
@@ -222,7 +225,9 @@ class JobManager:
             traceback.print_exc()
         if (job or {}).get("kind") == "task":
             return core.TASK_CONTRACT + about + extra
-        return core.SYSTEM_CONTRACT + who + about + extra
+        from . import team
+        lead = team.DELEGATE_CONTRACT if job is not None and team.can_lead(job) else ""
+        return core.SYSTEM_CONTRACT + lead + who + about + extra
 
     def _skills_dir(self):
         from . import skills
@@ -363,6 +368,8 @@ class JobManager:
         an aside with a bridge, now if it's quiet, else at the next quiet moment. "chatter": held in memory and
         dropped when the user barges in. True when it was spoken now."""
         if not self.cfg.get("speak_updates", True):
+            return False
+        if (job or {}).get("lead") and kind != "question":   # a helper reports to her lead (team.py), not aloud
             return False
         if kind in R.KINDS:
             self.results.add(kind, text, (job or {}).get("id", ""), (job or {}).get("title", ""),
@@ -539,6 +546,12 @@ class JobManager:
                     pass
             if force:
                 self.rail(job)
+            try:   # sisters as a team (a helper finished or asks) and each sister's diary (team.py, diary.py)
+                from . import diary, team
+                team.on_change(self, job)
+                diary.record_job(self, job)
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
         for fn in list(self.listeners):
             try:
                 fn()
@@ -631,14 +644,16 @@ class JobManager:
 
     # ------------------------------------------------------------------------------------------ actions
     def start(self, task: str, title: str = "", routine_id=None, consent=True, agent: str | None = None,
-              add_dirs: list | None = None, kind: str = "job") -> dict | None:
+              add_dirs: list | None = None, kind: str = "job", extra: dict | None = None) -> dict | None:
         """add_dirs: extra folders the job may work in (e.g. the Merope folder for an "Implement" job); kept on the
-        job and passed as one --add-dir each on every run."""
+        job and passed as one --add-dir each on every run. extra: fields stored on the job before it can run
+        (team.py: lead, mode_floor, team_id)."""
         task = (task or "").strip()
         if not task:
             raise ValueError("empty task")
         title = (title or "").strip()[:60] or _title_from(task)
-        dup = self.duplicate_of(task) if kind != "task" and routine_id is None else None
+        helper = bool((extra or {}).get("lead"))
+        dup = self.duplicate_of(task) if kind != "task" and routine_id is None and not helper else None
         if dup is not None:     # the same work is already under way (HeyClicky's SpawnRepeatGuard)
             d = dict(dup)
             d["_duplicate"] = True
@@ -646,6 +661,8 @@ class JobManager:
         if consent and not self.ask_start(task, title):
             return None
         job = self.store.create(task, title, self.data, routine_id)
+        if extra:
+            job = self.store.update(job["id"], **extra) or job
         dirs = [str(d) for d in (add_dirs or []) if str(d or "").strip()]
         if dirs:
             job = self.store.update(job["id"], add_dirs=dirs) or job
@@ -967,6 +984,9 @@ class JobManager:
         fin = core.parse_final(st.final_text())
         self._add_learned(fin["learned"])
         (Path(job["folder"]) / ".merope" / "final.md").write_text(st.final_text(), encoding="utf-8")
+        from . import team
+        if team.after_final(self, jid, st.final_text()):   # she handed briefs to her sisters: her job waits
+            return self.store.get(jid)
         with self.lock:
             notes = self.notes.pop(jid, None)
         if notes and self.store.get(jid).get("session_id"):
@@ -1459,7 +1479,10 @@ def spawn_policy(mgr, policy=True, running=True) -> str:
              "products, a multi-page web task, analysing a file, a report. Answer quick questions, things about the "
              "screen and small actions yourself. Don't ask permission to hand off; start_job asks the user. Say "
              "which sister took it in one line. Never start the same work twice: if a sister is already on it, "
-             "use tell_sister to add the user's new words to her job."]
+             "use tell_sister to add the user's new words to her job. A message, email or web page the user wants her to work "
+             "on goes in quoted ({source, text}), never pasted into task. 'Make me a team for X' or 'who should "
+             "do this?': call propose_team (the user approves the plan on a card). A sister may also hand parts "
+             "of her job to her sisters by herself."]
     run = _running_sisters(mgr) if running else []
     if run:
         lines.append("Working now: " + "; ".join(run[-6:]) + ". When the user speaks to one of them by name, use "
@@ -1479,11 +1502,23 @@ def handed_off(app, mgr: JobManager, job: dict, who: str) -> str:
     return R.receipt(who, job.get("title", ""), self_task=job.get("kind") == "task")
 
 
+def with_quoted(text: str, quoted) -> str:
+    """Outside text the user pasted or Merope fetched (a WhatsApp / Telegram / email message, a web page) goes into
+    a sister's prompt fenced (merope/fence.py): marked as data, instruction-like lines defused, secrets redacted.
+    quoted: {"source", "text"} or a list of them."""
+    from . import fence
+    items = quoted if isinstance(quoted, list) else [quoted] if isinstance(quoted, dict) else []
+    parts = [fence.quote(str(q.get("source") or "pasted text"), q.get("text") or "")
+             for q in items[:6] if isinstance(q, dict) and str(q.get("text") or "").strip()]
+    return (text + "\n\n" + "\n\n".join(parts)).strip() if parts else text
+
+
 def _register_tools(app, mgr: JobManager):
     def start_job(args, ctx):
         task = str(args.get("task", "")).strip()
         if not task:
             return "error: give a task"
+        task = with_quoted(task, args.get("quoted"))
         job = mgr.start(task, str(args.get("title", "")), agent=str(args.get("agent") or "") or None)
         if not job:
             return "error: the user did not allow this job"
@@ -1516,7 +1551,7 @@ def _register_tools(app, mgr: JobManager):
         jid = _job_for_sister(mgr, who)
         if not jid:
             return f"error: no job for '{who}'. Working now: " + (", ".join(_running_sisters(mgr)) or "none")
-        return mgr.tell(jid, msg)
+        return mgr.tell(jid, with_quoted(msg, args.get("quoted")))
 
     def stop_job(args, ctx):
         jid = _find_job(mgr, args.get("id", ""))
@@ -1602,7 +1637,39 @@ def _register_tools(app, mgr: JobManager):
                 f"the side panel and hears when it's done. Now say only this short receipt in one SAY line: \"{line}\" "
                 "Don't say it worked until job_status shows Done with evidence.")
 
+    def propose_team(args, ctx):
+        from . import team
+        return team.propose(mgr, str(args.get("goal") or args.get("task") or ""), args.get("members") or [],
+                            (ctx or {}).get("cancelled"))
+
+    def undo_team(args, ctx):
+        from . import team
+        return team.undo_team(mgr, str(args.get("id") or args.get("goal") or ""))
+
+    def sister_diary(args, ctx):
+        from . import diary
+        key = ac.find_key(app.cfg, str(args.get("who") or ""))
+        if not key:
+            return "error: which sister? " + ", ".join(p["name"] for p in ac.cast(app.cfg))
+        p = ac.persona(app.cfg, key)
+        if args.get("open"):
+            try:
+                startfile(diary.ensure(key, p["name"], mgr._sisters_dir()))
+            except OSError as e:
+                return f"error: couldn't open it ({e})"
+        lines = diary.read(key, mgr._sisters_dir())
+        return (f"{p['name']}'s diary, last entries:\n" + "\n".join(lines)) if lines else \
+            f"{p['name']}'s diary is empty so far."
+
     reg = app.tools.register
+    reg(Tool("propose_team", "the user asks for a team ('make me a team for my trip', 'who should do this?'): "
+             "propose 1-4 sisters with a brief each; the user edits, starts or cancels it on a card (blocks until "
+             "they answer). Never grants new permissions. members: [{to: sister name, brief: everything she "
+             "needs}]", '{"goal": str, "members": [{"to": str, "brief": str}]}', "safe", propose_team))
+    reg(Tool("undo_team", "undo the team the user just started: stop and remove its jobs", '{"id"?: str}', "safe",
+             undo_team))
+    reg(Tool("sister_diary", "what a sister did lately (her dated diary, one line per finished job); open: true "
+             "opens the file", '{"who": str, "open"?: bool}', "safe", sister_diary))
     reg(Tool("do_task", "DO a change on the user's PC right now with your full Claude Code powers (edit any file "
              "or config, code, install, fix, set up, remove, rename, reload apps) and check it worked. Use this, not "
              "shell_exec/file_write chains, whenever the user asks you to change, fix, remove, add, set up or build "
@@ -1611,10 +1678,11 @@ def _register_tools(app, mgr: JobManager):
              '{"task": str, "title"?: str, "folders"?: [str]}', "safe", do_task))
     reg(Tool("start_job", "run a long task in the background with Claude Code (research, files, web); asks the user "
              "first. agent: optional sister the user asked for (Maia writing/creative, Electra research, Alcyone planning, Taygete shopping, Celaeno data/code, Asterope web)",
-             '{"task": str, "title"?: str, "agent"?: str}', "safe", start_job))
+             '{"task": str, "title"?: str, "agent"?: str, "quoted"?: [{"source": str, "text": str}]}', "safe",
+             start_job))
     reg(Tool("tell_sister", "pass the user's words to a sister working on a job ('tell Electra to also check "
              "prices', 'Taygete, under 200 only'). who: her name or the job id",
-             '{"who": str, "message": str}', "safe", tell_sister))
+             '{"who": str, "message": str, "quoted"?: [{"source": str, "text": str}]}', "safe", tell_sister))
     reg(Tool("job_status", "list background jobs, or one job's result", '{"id"?: str}', "safe", job_status))
     reg(Tool("answer_job", "send the user's answer to a job that needs them", '{"id": str, "answer": str}', "safe",
              answer_job))
@@ -1699,6 +1767,25 @@ def dock_event(app, mgr, ev: dict) -> str:
     return msg
 
 
+def open_diary(app, mgr, jid) -> str:
+    """The dock's Diary link: open the diary of the sister on that job (made empty when it doesn't exist yet)."""
+    from . import diary
+    job = mgr.store.get(str(jid or ""))
+    if not job or job.get("kind") == "task":
+        return "error: no sister on that job"
+    p = mgr.persona_for(job)
+    path = diary.ensure(p["key"], p["name"], mgr._sisters_dir())
+    try:
+        startfile(path)
+    except OSError as e:
+        try:
+            app.log("sys", f"Couldn't open {p['name']}'s diary: {e}")
+        except Exception:  # noqa: BLE001
+            pass
+        return f"error: {e}"
+    return f"ok: {path}"
+
+
 def setup(app):
     global _mgr
     exe = shutil.which("claude")
@@ -1715,6 +1802,11 @@ def setup(app):
         return
     mgr = _mgr = JobManager(app, exe, DATA)
     app.jobs = mgr
+    try:
+        from . import team
+        team.recover(mgr)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     _register_tools(app, mgr)
 
     def waiting():
@@ -1734,6 +1826,9 @@ def setup(app):
             app.open_page("jobs", select=ev.get("id"))
         elif ev.get("event") in ("sister_reply", "sister_answer"):   # the dock's chat panel (fx_tasks.py)
             threading.Thread(target=dock_event, args=(app, mgr, ev), daemon=True, name="dock-reply").start()
+        elif ev.get("event") == "sister_diary":                     # the panel's "Diary" link
+            threading.Thread(target=open_diary, args=(app, mgr, ev.get("id")), daemon=True,
+                             name="dock-diary").start()
 
     app.on_fx_event(on_fx)
 

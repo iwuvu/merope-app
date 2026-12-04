@@ -13,8 +13,10 @@ Set up by merope/memory.py (not a plugin of its own). Re-creates HeyClicky's beh
 - Answer style (HeyClicky 1.1.5 "answers adapt and remember style"): explicit feedback ("from now on keep it short",
   "don't use bullet points", "talk slower") sets a style rule at once; a bare one-off ("shorter") counts, and two
   within STYLE_WINDOW_S turn it on ("noticed"). data/style.json; one prompt line via app.add_prompt_extra.
-- Profile: name, role, projects, preferences (<= PROFILE_CHARS) built from memories by category; fields the user
-  edits on the Memory page win.
+- Profile: name, place, role, projects, preferences (<= PROFILE_CHARS) built from memories by category; fields the
+  user edits on the Memory page win. With the two-tier layout (tiers = memory_profile.MemoryTiers) the stored profile
+  (<= memory_profile.PROFILE_CAP, in the system prompt) replaces this, and the log is recalled by
+  MemoryTiers.recall_block in front of the message, so context() adds only recent context and the interview.
 - Recent companion context (HeyClicky's RECENT_COMPANION_CONTEXT): the last RECENT_N exchanges from earlier
   sessions (not those already in app.history), summarised.
 - Agent notes: data/jobs/learned.json lines appear as memories with source "agent" (forgotten ones stay forgotten).
@@ -33,6 +35,7 @@ import traceback
 from pathlib import Path
 
 from .memory import MAX_TEXT, similar, source_of
+from .memory_profile import PROFILE_FIELDS, PROFILE_LABELS
 
 # ---- debounce
 EVERY_TURNS = 3
@@ -145,8 +148,6 @@ INTERVIEW = [
     {"key": "preferences", "q": "How do you like answers: short and quick, or detailed?",
      "hint": "Anything about how I should talk to you", "memory": "Answer preference: {a}", "category": "preference"},
 ]
-PROFILE_FIELDS = ("name", "role", "projects", "preferences")
-PROFILE_LABELS = {"name": "Name", "role": "Role", "projects": "Projects", "preferences": "Preferences"}
 NAME_RE = re.compile(r"(?i:(?:first )?name is|(?:is |be )?called|goes by|call (?:me|them|him|her))"
                      r"\s+([A-Z][\w'-]{1,24}(?: [A-Z][\w'-]{1,24})?)")
 NAME_STRICT_RE = re.compile(r"(?i:name is|goes by|call me|wants to be called)\s+([A-Z][\w'-]{1,24}(?: [A-Z][\w'-]{1,24})?)")
@@ -357,7 +358,8 @@ def auto_profile(items: list[dict]) -> tuple[dict, list[str]]:
                 fields["name"].append(name.group(1))
             used.append(m["id"])
             continue
-        field = {"identity": "role", "work": "role", "project": "projects", "preference": "preferences"}.get(cat)
+        field = {"identity": "role", "work": "role", "project": "projects", "preference": "preferences",
+                 "place": "place"}.get(cat)
         if field and len(fields[field]) < 3:
             fields[field].append(text.rstrip("."))
             used.append(m["id"])
@@ -382,9 +384,10 @@ def _ago(s: float) -> str:
 # ================================================================================================ the learner
 class Learner:
     def __init__(self, app, store, data_dir: Path | None = None, clock=time.time, threaded: bool = True,
-                 learned_path: Path | None = None):
+                 learned_path: Path | None = None, tiers=None):
         self.app = app
         self.store = store
+        self.tiers = tiers
         self.data = Path(data_dir) if data_dir else None
         self.clock = clock
         self.threaded = threaded
@@ -607,7 +610,7 @@ class Learner:
             if similar(target["text"], f["text"]) and len(f["text"]) <= len(target["text"]):
                 return None   # nothing new
             prev = target["text"]
-            m = self.store.update(target["id"], text=f["text"],
+            m = self.store.update(target["id"], text=f["text"], by="merope",
                                   category=target.get("category") or f["category"],
                                   confidence=round(max(float(target.get("confidence") or 0), f["confidence"]), 2))
             self._feed(m, prev, now)
@@ -702,18 +705,28 @@ class Learner:
         with self.store.lock:
             items = [dict(m) for m in self.store.items]
         auto, used = auto_profile(items)
+        if self.tiers is not None:
+            stored = self.tiers.profile.snapshot()["fields"]
+            return {k: stored.get(k, "") for k in PROFILE_FIELDS}, auto, used
         with self.lock:
             user = dict(self.profile_user)
         eff = {k: (user[k] if k in user else auto.get(k, "")) for k in PROFILE_FIELDS}
         return eff, auto, used
 
     def profile_text(self) -> str:
-        """The compact profile (<= PROFILE_CHARS), also meant for job prompts (see the report: needs a jobs hook)."""
+        """The compact profile (<= PROFILE_CHARS; the stored two-tier profile when there is one), also used by job,
+        companion and watch prompts."""
+        if self.tiers is not None:
+            return self.tiers.profile.text()
         return profile_text(self.profile_fields()[0])
 
     def set_profile_field(self, key: str, value: str | None):
-        """value None = back to automatic; "" = keep it empty."""
+        """value None = back to automatic; "" = keep it empty. With the stored profile, None and "" clear it."""
         if key not in PROFILE_FIELDS:
+            return
+        if self.tiers is not None:
+            self.tiers.profile.set_field(key, value or "", by="user")
+            self._notify()
             return
         with self.lock:
             if value is None:
@@ -754,17 +767,23 @@ class Learner:
         """app.add_context: profile + relevant memories + recent companion context (<= CONTEXT_TOTAL chars)."""
         from .memory import format_context
         parts, left = [], CONTEXT_TOTAL
-        eff, _, used = self.profile_fields()
-        prof = profile_text(eff, min(PROFILE_CHARS, left - 20))
+        if self.tiers is not None:   # profile: system prompt; log: recalled in front of the message
+            prof, used = "", []
+        else:
+            eff, _, used = self.profile_fields()
+            prof = profile_text(eff, min(PROFILE_CHARS, left - 20))
         if prof:
             parts.append("[About the user] " + prof)
             left -= len(parts[-1]) + 2
         rec = self.recent_context(cap=max(0, min(RECENT_CHARS, left - 60)))
         if rec:
             left -= len(rec) + 2
-        ms = self.store.relevant(text, cap=max(0, min(MEMORY_CHARS, left - 40)), exclude=set(used) if prof else ())
-        self.store.touch(ms, text)
-        mem = format_context(ms)
+        mem = None
+        if self.tiers is None:
+            ms = self.store.relevant(text, cap=max(0, min(MEMORY_CHARS, left - 40)),
+                                     exclude=set(used) if prof else ())
+            self.store.touch(ms, text)
+            mem = format_context(ms)
         if mem:
             parts.append(mem)
         if rec:
@@ -815,6 +834,8 @@ class Learner:
                 pass
             if q["key"] == "name":
                 self.set_profile_field("name", _clip(a, 40))
+            elif self.tiers is not None:   # the stored profile is only ever set by the user (or approved)
+                self.set_profile_field(q["key"], _clip(a, 200))
             if q["key"] == "preferences":
                 self.style.observe("from now on " + a)
                 if "length" not in self.style.rules:
@@ -841,6 +862,8 @@ class Learner:
         with self.store.lock:
             agent = [m["text"] for m in self.store.items if source_of(m) == "agent"]
         self.store.clear()
+        if self.tiers is not None:
+            self.tiers.profile.clear(by="user")
         with self.lock:
             self.agent_ignored = (self.agent_ignored + agent)[-200:]
             self.recent, self.feed, self.pending, self.profile_user = [], [], [], {}
@@ -852,14 +875,14 @@ class Learner:
 learner: Learner | None = None
 
 
-def setup(app, store) -> Learner:
+def setup(app, store, tiers=None) -> Learner:
     """Called by memory.setup. Subscribes to chat events and adds the style prompt line; memory adds the context."""
     global learner
     from .config import ROOT
     cfg = app.cfg.setdefault("memory", {})
     cfg.setdefault("auto_learn", True)
     cfg.setdefault("learn_sensitive", False)
-    learner = Learner(app, store, ROOT / "data")
+    learner = Learner(app, store, ROOT / "data", tiers=tiers)
     app.learner = learner
     app.on("chat", learner.on_chat)
     app.add_prompt_extra(learner.prompt_line)

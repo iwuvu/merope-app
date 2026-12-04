@@ -393,7 +393,9 @@ class PrivacyBackend(QObject):
     def _get_memories(self):
         try:
             import json
-            p = DATA / "memory.json"
+            p = DATA / "memory" / "log.json"   # the two-tier log (merope/memory_profile.py)
+            if not p.exists():
+                p = DATA / "memory.json"
             return len(json.loads(p.read_text(encoding="utf-8"))) if p.exists() else 0
         except (OSError, ValueError):
             return 0

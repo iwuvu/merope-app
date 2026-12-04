@@ -35,6 +35,7 @@ Item {
     signal copyRequested(string text)
     signal askRequested(string text)
     signal drawingOpened()
+    signal replayRequested()
 
     // the one flat bubble (Theme.bubble*): solid fill, hairline, radius 10; no gradient, glow or shadow
     readonly property color fill: Theme.bubbleFill
@@ -298,6 +299,51 @@ Item {
             source: row.imageUrl
             marks: row.hasDrawing ? row.drawing.marks : []
             onOpened: row.drawingOpened()
+
+            // Replay: the turn's beats again on the screen, in her voice (merope/lessons.py)
+            IconButton {
+                objectName: "replayButton"
+                visible: row.hasDrawing && row.drawing.lesson !== undefined && row.drawing.lesson !== ""
+                anchors { right: parent.right; bottom: parent.bottom; margins: 6 }
+                size: 30
+                iconName: "play"
+                iconColor: Theme.textPrimary
+                tip: "Replay this drawing"
+                background: Rectangle {
+                    radius: width / 2
+                    color: Qt.rgba(0.035, 0.035, 0.043, 0.82)
+                    border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.08)
+                }
+                onClicked: row.replayRequested()
+            }
+        }
+
+        // real photos she showed (merope/photos.py), with their credit
+        Repeater {
+            model: row.hasDrawing && row.drawing.photos ? row.drawing.photos : []
+            delegate: Column {
+                x: row.inset
+                width: Math.min(row.maxBubble, 300)
+                spacing: 2
+                Image {
+                    width: parent.width
+                    height: Math.min(220, implicitHeight > 0 ? width * implicitHeight / Math.max(1, implicitWidth) : 160)
+                    source: modelData.url || ""
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    sourceSize.width: 600
+                    smooth: true
+                }
+                Text {
+                    width: parent.width
+                    text: (modelData.caption ? modelData.caption + "  ·  " : "") + (modelData.credit || "")
+                    elide: Text.ElideRight
+                    font.family: Theme.font
+                    font.pixelSize: Theme.caption - 1
+                    color: Theme.textSecondary
+                }
+            }
         }
 
         // error under a reply that has text

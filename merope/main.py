@@ -137,10 +137,13 @@ class App(UiHost):
         self.emit("stt_ready", ok=True)
 
     # ================================================================ plugin API (see PLUGINS.md)
-    def add_context(self, fn, label=None):
+    def add_context(self, fn, label=None, before=False):
         """fn(text, shot) -> str | None: extra text sent with each turn (page text, memory, highlights).
-        label: the activity line Chat shows when fn adds something ("Read the page")."""
+        label: the activity line Chat shows when fn adds something ("Read the page").
+        before=True: the text goes in front of the user's words (recalled memory, merope/memory_recall.py)."""
         self._context.append(fn)
+        if before:
+            self.__dict__.setdefault("_context_before", set()).add(id(fn))
         if label:
             self._context_labels[id(fn)] = label
 
@@ -777,6 +780,28 @@ class App(UiHost):
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
 
+    def _keep_lesson(self, turn, lines, line_sync, drawn, who, shot, spoken=True):
+        """Keep the turn's beats (and the voice clips it was spoken with) in the chat, for Replay (merope/lessons.py)."""
+        try:
+            from . import lessons
+            screen = {"left": shot.left, "top": shot.top, "w": shot.width, "h": shot.height}
+            lesson = lessons.build(lines, dict(line_sync), list(drawn), turn, who, screen)
+            clips = {}
+            if spoken:
+                for i, line in enumerate(lines):
+                    c = lessons.line_clip(self.speaker, line)
+                    if c is not None:
+                        clips[i] = c
+            self.chat("lesson", turn=turn, lesson=lesson, clips=clips)
+        except Exception:  # noqa: BLE001 - a drawing that can't be kept must never break the turn
+            traceback.print_exc()
+
+    def replay_lesson(self, lesson: dict, folder=None):
+        """Play a kept drawing again (the chat's Replay button): its lines in the same voice, its marks on their
+        words (merope/lessons.py)."""
+        from . import lessons
+        return lessons.replay(self, lesson, folder)
+
     def cancel(self):
         if getattr(self, "_tap", None) is not None:   # Esc during a tapped recording: drop it
             self._finish_tap("cancel", send=False)
@@ -919,12 +944,13 @@ class App(UiHost):
         if shot.images:
             activity("Looked at your screen", "eye")
         self.fx.set_monitor(shot.left, shot.top, shot.width, shot.height)
-        extras = []
+        extras, pre = [], []
+        before_ids = getattr(self, "_context_before", set())
         for fn in self._context:
             try:
                 e = fn(text, shot)
                 if e:
-                    extras.append(e)
+                    (pre if id(fn) in before_ids else extras).append(e)
                     label = self._context_labels.get(id(fn))
                     if label:
                         activity(label)
@@ -942,10 +968,10 @@ class App(UiHost):
         now_lines = [x for x in [persona_now] + [_extra(f) for f in getattr(self, "_dynamic_extras", [])] if x]
         if now_lines:   # what changes every turn rides with the message, so the system prompt stays the same
             extras = extras + ["[Right now, for you only]\n" + "\n".join(now_lines)]
-        user_text = text + ("\n\n" + "\n\n".join(extras) if extras else "")
+        user_text = "\n\n".join(pre + [text]) + ("\n\n" + "\n\n".join(extras) if extras else "")
         timing["capture_s"] = t_context - t_turn0
         timing["context_s"] = time.perf_counter() - t_context
-        print(f"[vision] {mode}: {len(shot.images)} image(s); context {sum(map(len, extras))} chars", flush=True)
+        print(f"[vision] {mode}: {len(shot.images)} image(s); context {sum(map(len, pre + extras))} chars", flush=True)
         if cancelled():
             return False
 
@@ -1097,6 +1123,15 @@ class App(UiHost):
                         print(f"[3d] model {q['model']!r} -> {m['name'] if m else 'none'}", flush=True)
                     parts.append(q)
                 val = {**val, "parts": parts}
+            if val.get("type") == "photo":   # a real photo (merope/photos.py): found and cached before drawing
+                from . import photos
+                taken = [(c["x"], c["y"], c["w"], c["h"]) for c in drawn
+                         if c.get("type") in ("card", "photo") and all(k in c for k in "xywh")]
+                got = photos.resolve_mark(val, shot, avoid=taken)
+                print(f"[photo] {val.get('query')!r} -> {got['file'] if got else 'no free photo'}", flush=True)
+                if got is None:
+                    return
+                val = got
             if val.get("type") == "card":   # no x/y: the calmest spot on screen (merope/calm.py)
                 from .calm import place_card
                 val = place_card(val, shot, avoid=[(c["x"], c["y"], c["w"], c["h"]) for c in drawn
@@ -1234,6 +1269,8 @@ class App(UiHost):
             self.chat("next", turn=my_id, items=list(nexts))
 
         def done():
+            if timing["marks"] and lines and not cancelled():
+                self._keep_lesson(my_id, lines, line_sync, drawn, lead["key"], shot, speak)
             u = getattr(self.provider, "usage", {}) or {}
             fa = timing["first_audio"] if speak else None
             stats = (f"Last turn: first word {fa:.1f}s" if fa else "Last turn:") + \

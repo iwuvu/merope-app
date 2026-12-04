@@ -31,12 +31,21 @@ from . import eleven as _eleven
 from .config import ROOT
 
 _END = object()
+
+
+class Clip:
+    """Audio rendered earlier (a replayed drawing's saved voice): say_clip() plays it instead of synthesizing."""
+    __slots__ = ("samples", "sr", "words")
+
+    def __init__(self, samples, sr, words=()):
+        self.samples, self.sr, self.words = samples, int(sr), [tuple(w) for w in (words or [])]
 SPEED_MIN, SPEED_MAX = 0.75, 1.5
 TAIL_PAD_S = 0.35   # silence after each line so the device buffer drains before the stream closes
 EDGE_DEFAULT = "en-US-AvaMultilingualNeural"
 EDGE_TIMEOUT_S = 12.0
 HEARD_RATIO = 0.85  # a piece counts as heard once this much of it has played (barge-in)
 BURST_GAP_S = 1.0   # quiet longer than this between clips starts a new burst (heard_report covers one burst)
+KEEP_CLIPS = 24     # the last rendered clips kept (int16) so a finished turn can save its voice for Replay
 
 
 def is_edge_voice(v: str) -> bool:
@@ -235,6 +244,31 @@ class Speaker:
             self._synth_q.put((self.gen, part, on_start if i == 0 else None, voice or None, sp,
                                int(overlap_ms or 0) if i == 0 else 0))
 
+    def say_clip(self, text: str, samples, sr: int, words=(), on_start=None):
+        """Queue a clip rendered before (Replay of a kept drawing): played and captioned like a spoken line, with its
+        saved word timings, so its marks are drawn on the same words."""
+        a = np.asarray(samples)
+        if a.dtype == np.int16:
+            a = a.astype(np.float32) / 32767.0
+        self._synth_q.put((self.gen, str(text), on_start, Clip(a.astype(np.float32), sr, words), None, 0))
+
+    def _keep_clip(self, text, audio, words):
+        clips = getattr(self, "clips", None)
+        if clips is None:
+            from collections import OrderedDict
+            clips = self.clips = OrderedDict()
+        samples, sr = audio
+        a = np.clip(np.asarray(samples, dtype=np.float32), -1, 1)
+        clips[str(text)] = ((a * 32767).astype(np.int16), int(sr), [(float(t), str(w)) for t, w in words or []])
+        clips.move_to_end(str(text))
+        while len(clips) > KEEP_CLIPS:
+            clips.popitem(last=False)
+
+    def take_clip(self, text):
+        """(int16 samples, sr, [(start_s, word)]) of a recently rendered clip of exactly this text, or None."""
+        clips = getattr(self, "clips", None)
+        return None if not clips else clips.get(str(text))
+
     def after_all(self, callback):
         """Run callback (on the player thread) once everything queued so far has been spoken."""
         self._synth_q.put((self.gen, _END, callback, None, None, 0))
@@ -377,10 +411,17 @@ class Speaker:
             return
         audio = None
         words = []                 # [(start_s, word)] from Edge; estimated later for other voices
-        if text is not _END:
+        if isinstance(voice, Clip):    # say_clip: already rendered
+            audio, words = (voice.samples, voice.sr), list(voice.words)
+        elif text is not _END:
             audio = self.render(text, voice, speed, words, alive=lambda: gen == self.gen)
             if gen != self.gen:
                 return
+            if audio is not None:
+                try:
+                    self._keep_clip(text, audio, words)
+                except Exception as e:  # noqa: BLE001 - Replay falls back to speaking the line again
+                    print(f"[tts] keep clip: {e}", flush=True)
         self._play_q.put((gen, text, audio, cb, speed or self.speed, overlap, words if audio is not None else []))
 
     def _finish_line(self, queue_empty):

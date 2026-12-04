@@ -105,6 +105,10 @@
   "whatsapp": {
     "bridge": "auto"
   },
+  "apppage": {
+    "enabled": false,
+    "apps": {}
+  },
   "voice": {
     "barge_in": true,
     "barge_in_ms": 250,

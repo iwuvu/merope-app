@@ -6,6 +6,11 @@ asked once and remembered) and the text or file goes through the API after the s
 evidence "sent via linked WhatsApp (API)". open_chat uses it to know who, then shows the chat on screen. Not linked,
 switched off, or the API fails: everything below runs unchanged.
 
+Then, only with config apppage.enabled (off by default), send_text tries WhatsApp's own page (merope/apppage.py: the
+WebView2 debug port, after a first-time "close and reopen WhatsApp once?"): search box -> chat row -> header check
+-> type into the message box (read back) -> Enter -> the text shows once more in the conversation's DOM. Same one-use
+permit. Anything going wrong before the message box is touched falls through to the screen route below.
+
 Proof at every step (nothing counts as sent without it):
   1. the file is resolved on disk (an exact path, or one name match; several -> NeedsYou with the list);
   2. the chat is found through the chat-list search box and opened; the conversation header / message box names it;
@@ -1398,7 +1403,161 @@ def a_send_text(ctx, args):
     r = _api_send(ctx, args, "text")
     if r is not None:
         return r
+    r = _page_send_text(ctx, args, text)
+    if r is not None:
+        return r
     return _after_screen(ctx, _with_note(ctx, _persist(ctx, _screen_send_text, args, text)))
+
+
+# ============================================================================== the app's own page (merope/apppage.py)
+PAGE_EVIDENCE = "seen in WhatsApp's own page (DOM)"
+_PAGE_ROWS = ("row", "listitem", "gridcell", "option", "button", "link", "generic", "treeitem")
+
+
+def _page_ask(ctx):
+    return lambda q, opts: _ask(ctx, q, opts)
+
+
+def _page_composer(refs: dict) -> tuple[str, str]:
+    """(ref, chat title from its name) of the message box: 'Type a message to group X' / 'Type a message'."""
+    for ref, info in refs.items():
+        if info.get("role") not in ("textbox", "searchbox", "generic", "paragraph"):
+            continue
+        n = " ".join(str(info.get("name") or "").split())
+        if norm(n).startswith(("type a message", "message ")) and "search" not in n.lower():
+            m = re.match(r"(?i)(?:type a message(?: to)?(?: group)?|message(?: to)?)\s+(.+)$", n)
+            return ref, (m.group(1).strip() if m else "")
+    return "", ""
+
+
+def _page_header(refs: dict, title: str) -> str:
+    """Evidence that the open conversation is title: the message box or the header button names it."""
+    _, named = _page_composer(refs)
+    if named and same_chat(named, title):
+        return f"the message box names '{named}'"
+    for info in refs.values():
+        m = re.match(r"(?i)(?:group|contact|business|profile) (?:info|details)\s+(.+)$", str(info.get("name") or ""))
+        if m and same_chat(m.group(1), title):
+            return f"the header names '{m.group(1).strip()}'"
+    return ""
+
+
+def _page_open_chat(ctx, page, chat: str):
+    """Search box -> the matching chat row -> open -> header check. -> (title, evidence) or (None, why)."""
+    refs = page.refs()
+    box = next((r for r, i in refs.items() if i.get("role") in ("textbox", "searchbox", "combobox")
+                and "search" in str(i.get("name") or "").lower()), "")
+    if not box:
+        return None, "no search box on WhatsApp's page"
+    for q in _queries(chat)[:3]:
+        page.type(box, q)
+        if not ctx.wait(0.8):
+            return None, "stopped"
+        refs = page.refs()
+        rows = {}
+        for ref, info in refs.items():
+            if info.get("role") not in _PAGE_ROWS or ref == box:
+                continue
+            title = chat_title(info.get("name") or "")
+            tier = match_tier(title, chat)
+            if tier and norm(title) not in _SECTIONS:
+                rows.setdefault(norm(title), (tier, title, ref))
+        if not rows:
+            continue
+        best = max(t for t, _, _ in rows.values())
+        top = [v for v in rows.values() if v[0] == best]
+        if len(top) != 1 or best < 2:
+            return None, f"{len(top)} chats look like '{chat}'"
+        _, title, ref = top[0]
+        page.click(ref)
+        for _ in range(10):
+            if not ctx.wait(0.4):
+                return None, "stopped"
+            why = _page_header(page.refs(), title)
+            if why:
+                return title, [f"opened '{title}' on WhatsApp's page ({why})"]
+        return None, f"'{title}' didn't open (the header never named it)"
+    return None, f"no chat like '{chat}' on WhatsApp's page"
+
+
+def _page_send_text(ctx, args, text):
+    """WhatsApp's own page (opt-in, apppage.enabled): find the chat with the search box, open it, check the header,
+    type into the message box (read back), Enter, and prove it by the text showing once more in the conversation's
+    DOM. Approval: one-use permit for exactly that chat and text. -> a result, or None for WhatsApp on screen
+    (off, declined, unavailable, or anything before the message box was touched)."""
+    from .. import apppage as AP
+    mgr = AP.manager(ctx.app)
+    if mgr is None or not mgr.enabled() or ctx.dry_run:
+        return None
+    chat = str(args.get("chat") or args.get("to") or "").strip()
+    if not chat:
+        return None
+    ask = _page_ask(ctx)
+    try:
+        page = mgr.open("whatsapp", ask)
+    except Exception as e:  # noqa: BLE001 - AppPageError / CDPError: use the screen
+        ctx.step(f"WhatsApp's own page isn't available ({getattr(e, 'message', None) or e}); using the screen")
+        return None
+    ctx.step("working in WhatsApp's own page")
+    pressed = False
+    try:
+        title, ev = _page_open_chat(ctx, page, chat)
+        if title is None:
+            ctx.step(f"app page: {ev}; using the screen")
+            return None
+        pre_ok = _send_permission(ctx, title, "", _request_names(ctx, title, ""), text)
+        if pre_ok.endswith("trust for files"):
+            pre_ok = ""
+        if not pre_ok and _request_names(ctx, title, "") and norm(text)[:30] in norm(ctx.user_text):
+            pre_ok = "your request is the approval"
+        pargs = permit_args(title, text)
+        allowed, how = approve(ctx, TEXT_TOOL, pargs, title, f"Send this to {title}?",
+                               f"WhatsApp chat: {title}\n\n{text[:800]}", pre_ok)
+        if not allowed:
+            return failed(f"not sent: {how}", evidence=ev, ending="SafetyStop")
+        ev.append(f"send approved: {how}")
+        refs = page.refs()
+        box, _ = _page_composer(refs)
+        if not box or not _page_header(refs, title):
+            P.revoke(TEXT_TOOL, pargs)
+            return failed(f"the message box for '{title}' went away before typing; nothing sent", evidence=ev,
+                          ending="CouldNotSee")
+        before = page.count_text(text)
+        page.type(box, text)                                    # browser_cdp.fill reads the box back
+        have = page.field_text(box)
+        if not same_text(have, text):
+            page.type(box, "")
+            P.revoke(TEXT_TOOL, pargs)
+            return failed("the message box didn't hold exactly the approved text; cleared it, nothing sent",
+                          evidence=ev, ending="SafetyStop")
+        if not spend(ctx, TEXT_TOOL, permit_args(title, have)):
+            page.type(box, "")
+            return failed("not sent: no approval for exactly this text", evidence=ev, ending="SafetyStop")
+        ev.append("approval used once, for exactly this text")
+        page.press("Enter")
+        pressed = True
+        for _ in range(15):
+            if page.count_text(text) > before:
+                ev.append(f"{PAGE_EVIDENCE}: the text shows {page.count_text(text) - before} more time(s) in "
+                          f"'{title}'")
+                return finished(ev, f"sent the text to {title} ({PAGE_EVIDENCE})")
+            if not ctx.wait(0.4):
+                break
+        return failed(f"pressed Enter in '{title}' but the text never showed in the chat; check before sending "
+                      "again", evidence=ev, ending="CouldNotSee", pressed_send=True)
+    except Exception as e:  # noqa: BLE001
+        if pressed:
+            return failed(f"after Enter WhatsApp's page stopped answering ({e}); check the chat before sending again",
+                          ending="CouldNotSee", pressed_send=True)
+        ctx.step(f"app page failed before sending ({e}); using the screen")
+        return None
+    finally:
+        try:
+            note = mgr.finish(page, ask)
+            if note:
+                ctx.step(note)
+        except Exception as e:  # noqa: BLE001
+            ctx.step(f"couldn't restore WhatsApp normally ({e})")
 
 
 def _screen_send_text(ctx, args, text):

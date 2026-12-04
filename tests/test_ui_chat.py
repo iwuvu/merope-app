@@ -16,7 +16,7 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QEventLoop, QTimer, QtMsgType, qInstallMessageHandler  # noqa: E402
+from PySide6.QtCore import QEventLoop, QMetaObject, QTimer, QtMsgType, qInstallMessageHandler  # noqa: E402
 
 from merope import capture  # noqa: E402
 from merope import main as M  # noqa: E402
@@ -175,10 +175,13 @@ class ChatEvents(unittest.TestCase):
         self.assertEqual(kinds, [
             ("user", "What is this?"), ("activity", "Looked at your screen"), ("activity", "Read the page"),
             ("say", "Hello there."), ("activity", "Used echo"), ("say", "Done with the tool."),
-            ("marks", None), ("end", None)])
+            ("marks", None), ("lesson", None), ("end", None)])
         self.assertTrue(all(e.get("turn") == 1 for e in got))
         self.assertEqual(got[0]["source"], "voice")
-        self.assertEqual(got[-2]["count"], 1)
+        self.assertEqual(got[-3]["count"], 1)
+        les = got[-2]["lesson"]   # the turn's beats, kept for Replay (merope/lessons.py)
+        self.assertEqual([b["say"] for b in les["beats"]], ["Hello there.", "Done with the tool."])
+        self.assertEqual(sum(len(b["marks"]) for b in les["beats"]), 1)
         end = got[-1]
         self.assertFalse(end["cancelled"])
         self.assertEqual((end["tokens_in"], end["tokens_out"]), (120, 12))
@@ -406,6 +409,47 @@ class ChatUi(unittest.TestCase):
         self.assertTrue(be.sessions.get(0)["current"])
         be.send("typed question")
         self.assertEqual(self.app.asked[-1], "typed question")
+
+    def test_drawing_replay_button_and_photo(self):
+        """A kept drawing shows a Replay button that asks the backend to replay it; a photo shows with its credit."""
+        from merope import lessons
+        win = self.shell.main
+        win.resize(1100, 720)
+        win.show()
+        self.app.open_page("chat")
+        be = self.app.pages.backend("chat")
+        be.newChat()
+        with tempfile.TemporaryDirectory() as d:
+            img = Path(d) / "panda.jpg"
+            from PIL import Image
+            Image.new("RGB", (60, 40), (200, 90, 40)).save(img)
+            photo = {"type": "photo", "x": 600, "y": 100, "w": 300, "h": 300, "file": "panda.jpg", "path": str(img),
+                     "caption": "A red panda", "credit": "Photo: A · CC0 · Wikimedia Commons", "beat": "80.0"}
+            ring = {"type": "ring", "x": 100, "y": 100, "w": 50, "h": 50, "beat": "80.0"}
+            self.app.chat("user", turn=80, text="Show me a red panda", source="voice")
+            self.app.chat("say", turn=80, text="Here's a red panda.")
+            self.app.chat("marks", turn=80, count=2, marks=[ring, photo])
+            self.app.chat("lesson", turn=80, lesson=lessons.build(["Here's a red panda."], {}, [ring, photo], 80))
+            self.app.chat("end", turn=80)
+            with mock.patch("merope.photos.CACHE", Path(d)):
+                be.refresh()
+                pump(300)
+                msgs = [be.messages.get(i) for i in range(be.messages.count)]
+                reply = [m for m in msgs if m["role"] == "assistant"][-1]
+                self.assertTrue(reply["drawing"]["lesson"])
+                self.assertTrue(reply["drawing"]["photos"][0]["url"].startswith("file:"))
+                def items(it, name):   # ListView delegates aren't QObject children
+                    return ([it] if it.objectName() == name else []) + [x for c in it.childItems() for x in items(c, name)]
+                buttons = [o for o in items(win.contentItem(), "replayButton") if o.isVisible()]
+                self.assertTrue(buttons)
+                ran = []
+                self.app.replay_lesson = lambda les, folder: ran.append(les)
+                QMetaObject.invokeMethod(buttons[-1], "clicked")
+                pump(50, until=lambda: ran)
+                self.assertEqual(ran[0]["beats"][0]["say"], "Here's a red panda.")
+                del self.app.replay_lesson
+                win.grabWindow()
+        self.shell.hide()
 
     def test_chat_and_help_pages_render_content(self):
         win = self.shell.main

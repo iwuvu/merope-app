@@ -3,7 +3,8 @@
 Routes of a skill are tried from the most deterministic tier to the least:
     Tier 1  http (synthesized/unofficial API), cli, url_scheme
     Tier 2  mcp (prebuilt or synthesized server)
-    Tier 3  ax / dom steps through the O-H-V-A-C gate
+    Tier 3  apppage first (an Electron / WebView2 app's own page over a local debug port, merope/apppage.py;
+            opt-in, read + click/type/press only), then ax / dom steps through the O-H-V-A-C gate
     Tier 4  vision (the drive loop / local grounding VLM)
 
 A route is skipped when its `when` precondition fails, and a failing route escalates to the next tier with a
@@ -100,9 +101,10 @@ class Router:
                  mcp: McpPort | None = None, http: HttpFn | None = None, vision: VisionFn | None = None,
                  confirm: ConfirmFn | None = None, promotion: Any = None, data_dir: str | Path | None = None,
                  app_running: Callable[[dict], bool] | None = None, platform: str = PLATFORM,
-                 mutex_ttl_ms: int = 120_000, ax_driver: Any = None):
+                 mutex_ttl_ms: int = 120_000, ax_driver: Any = None, apppage: Any = None):
         self.motor = motor
         self.ax_driver = ax_driver      # adapters.munim.MunimDriver: Tier 3 first, Rust motor on NeedsMotor
+        self.apppage = apppage          # apppage.RouterPort: has(app), run(app, steps, dry_run) (None = off)
         self.emit = emit if emit is not None else (lambda m, p: None)
         self.mcp = mcp
         self.http = http
@@ -143,6 +145,8 @@ class Router:
             return False, "no MCP client"
         if kind == "http" and not self.http:
             return False, "no API engine"
+        if kind == "apppage" and not (self.apppage and self.apppage.has(str(route.get("app") or ""))):
+            return False, "app page off or not available for this app"
         if kind in ("ax", "dom") and not self.motor and not (kind == "ax" and self._driver_ok()):
             return False, "motor daemon not connected"
         if kind == "vision" and not self.vision:
@@ -185,7 +189,8 @@ class Router:
                 res.error = "not confirmed"
                 return res
 
-        routes = sorted(enumerate(skill.routes), key=lambda ir: int(ir[1]["tier"]))
+        # inside Tier 3 the app's own page (DOM over its debug port) goes before the accessibility tree
+        routes = sorted(enumerate(skill.routes), key=lambda ir: (int(ir[1]["tier"]), ir[1].get("kind") != "apppage"))
         prev_tier: int | None = None
         for idx, route in routes:
             tier = int(route["tier"])
@@ -283,6 +288,17 @@ class Router:
             out = self.mcp.call_tool(route["server"], route["tool"], args)
             if isinstance(out, dict) and (out.get("isError") or out.get("is_error")):
                 raise RuntimeError(str(out.get("content") or out)[:300])
+            return out, []
+        if kind == "apppage":
+            assert self.apppage is not None
+            steps = [sk.render(st, params) for st in route.get("page_steps") or []]
+            self._step_event(tier, 1, 1, f"Working in {route['app']}'s own page")
+            try:
+                out = self.apppage.run(str(route["app"]), steps, dry_run=dry_run)
+            except Exception as e:  # noqa: BLE001 - apppage.AppPageError / CDPError: escalate to the next route
+                raise RuntimeError(getattr(e, "message", None) or str(e)) from e
+            if not (out or {}).get("ok"):
+                raise RuntimeError((out or {}).get("error") or "app page route failed")
             return out, []
         if kind == "ax" and self._driver_ok():
             from ..adapters.munim import NeedsMotor

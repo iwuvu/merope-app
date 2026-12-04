@@ -7,7 +7,8 @@ import "../components"
 // Memory: what Merope knows about the user (merope/ui/memory_backend.py over MemoryStore + merope/learn.py; live
 // through their listeners). Profile (editable), answer style (chips + reset), the four-question interview,
 // recently learned (undo), memories filtered by source (told / learned / from jobs) with search, edit and forget,
-// pause learning, forget everything (inline confirmation).
+// pause learning, forget everything (inline confirmation). Two-tier memory adds: suggestions waiting for the user's
+// OK, undo last change, standing instructions, and importing from another assistant (collapsed).
 Page {
     id: page
     readonly property var mb: page.backend
@@ -139,6 +140,74 @@ Page {
             }
         }
 
+        // ---- suggestions waiting for the user's OK (nightly tidy, imports; merope/memory_tidy.py) + undo
+        Column {
+            width: parent.width
+            spacing: Theme.sm
+            visible: page.mb && page.mb.tiered && (page.mb.proposals.length > 0 || page.mb.lastChange !== "")
+            RowLayout {
+                width: parent.width
+                SectionTitle {
+                    Layout.fillWidth: true
+                    text: page.mb && page.mb.proposals.length > 0 ? "Waiting for your OK (" + page.mb.proposals.length + ")" : "Last change"
+                }
+                GelButton {
+                    visible: page.mb && page.mb.lastChange !== ""
+                    text: "Undo last change"
+                    small: true
+                    variant: "ghost"
+                    iconName: "refresh"
+                    onClicked: Merope.toast(page.mb.undoLast(), "info")
+                    ToolTip.visible: hovered
+                    ToolTip.text: page.mb ? "Last change: " + page.mb.lastChange : ""
+                }
+            }
+            Rectangle {
+                visible: page.mb && page.mb.proposals.length > 0
+                width: parent.width
+                height: propCol.implicitHeight
+                radius: Theme.radius
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.borderSubtle
+                Column {
+                    id: propCol
+                    width: parent.width
+                    Repeater {
+                        model: page.mb ? page.mb.proposals : []
+                        delegate: Item {
+                            id: qrow
+                            required property var modelData
+                            required property int index
+                            width: propCol.width
+                            height: Math.max(48, qtext.implicitHeight + 22)
+                            Divider { visible: qrow.index > 0; anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 14; rightMargin: 14 } }
+                            RowLayout {
+                                anchors { fill: parent; leftMargin: 16; rightMargin: 10 }
+                                spacing: Theme.md
+                                Glyph { name: qrow.modelData.source === "import" ? "add" : "edit"; size: 13; color: Theme.starlight }
+                                Text {
+                                    id: qtext
+                                    Layout.fillWidth: true
+                                    text: qrow.modelData.summary
+                                    wrapMode: Text.WordWrap
+                                    font.family: Theme.font; font.pixelSize: Theme.body
+                                    color: Theme.textPrimary
+                                }
+                                GelButton { text: "Approve"; small: true; onClicked: page.mb.approve(qrow.modelData.id) }
+                                GelButton { text: "Reject"; small: true; variant: "ghost"; onClicked: page.mb.reject(qrow.modelData.id) }
+                            }
+                        }
+                    }
+                }
+            }
+            Caption {
+                visible: page.mb && page.mb.proposals.length > 0
+                width: parent.width
+                text: "Merope tidies her memory once a night and never changes it on her own. Or say “walk me through them”."
+            }
+        }
+
         // ---- interview (four quick questions)
         Card {
             id: ivCard
@@ -256,7 +325,7 @@ Page {
                                 IconButton {
                                     visible: prow.modelData.edited
                                     iconName: "refresh"
-                                    tip: "Back to automatic"
+                                    tip: page.mb && page.mb.tiered ? "Clear" : "Back to automatic"
                                     size: 28
                                     onClicked: page.mb.resetProfile(prow.modelData.key)
                                 }
@@ -267,7 +336,47 @@ Page {
             }
             Caption {
                 width: parent.width
-                text: "Sent with each question as a short profile. Edit a line to correct it; your wording wins over what Merope picked up."
+                text: page.mb && page.mb.tiered
+                      ? "Always with Merope, kept short. She only changes it when you do, or when you approve a suggestion."
+                      : "Sent with each question as a short profile. Edit a line to correct it; your wording wins over what Merope picked up."
+            }
+            // standing instructions (two-tier profile)
+            Column {
+                visible: page.mb && page.mb.tiered
+                width: parent.width
+                spacing: Theme.sm
+                topPadding: Theme.sm
+                SectionTitle { text: "Standing instructions" }
+                Repeater {
+                    model: page.mb ? page.mb.instructions : []
+                    delegate: RowLayout {
+                        id: irow
+                        required property var modelData
+                        required property int index
+                        width: parent ? parent.width : 0
+                        spacing: Theme.sm
+                        Text {
+                            Layout.fillWidth: true
+                            text: irow.modelData
+                            wrapMode: Text.WordWrap
+                            font.family: Theme.font; font.pixelSize: Theme.body
+                            color: Theme.textPrimary
+                            leftPadding: 4
+                        }
+                        IconButton { iconName: "close"; tip: "Remove"; size: 24; onClicked: page.mb.removeInstruction(irow.index) }
+                    }
+                }
+                InputField {
+                    id: insField
+                    width: parent.width
+                    placeholderText: "Add one, like “Always use metric units”"
+                    maximumLength: 200
+                    onAccepted: {
+                        const r = page.mb.addInstruction(text)
+                        if (r.ok) text = ""
+                        else Merope.toast(r.message, "danger")
+                    }
+                }
             }
         }
 
@@ -383,6 +492,71 @@ Page {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // ---- bring memories from another assistant (collapsed until opened)
+        Column {
+            id: importBox
+            visible: page.mb && page.mb.tiered
+            width: parent.width
+            spacing: Theme.sm
+            property bool open: false
+            RowLayout {
+                width: parent.width
+                SectionTitle { Layout.fillWidth: true; text: "Bring memories from another assistant" }
+                GelButton {
+                    text: importBox.open ? "Hide" : "Show"
+                    small: true
+                    variant: "ghost"
+                    onClicked: importBox.open = !importBox.open
+                }
+            }
+            Column {
+                visible: importBox.open
+                width: parent.width
+                spacing: Theme.sm
+                Caption {
+                    width: parent.width
+                    text: "1. Copy the prompt and paste it into your other assistant. 2. Paste its answer here. Each fact waits for your OK; passwords and keys are never kept."
+                }
+                GelButton {
+                    text: "Copy the prompt"
+                    small: true
+                    iconName: "copy"
+                    onClicked: Merope.toast(page.mb.copyExportPrompt() ? "Prompt copied" : "Couldn't copy it", "info")
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 120
+                    radius: Theme.radius
+                    color: Theme.card
+                    border.width: 1
+                    border.color: Theme.borderSubtle
+                    ScrollView {
+                        anchors { fill: parent; margins: 8 }
+                        TextArea {
+                            id: importArea
+                            placeholderText: "Paste the other assistant's answer here"
+                            wrapMode: TextEdit.Wrap
+                            font.family: Theme.font
+                            font.pixelSize: Theme.body
+                            color: Theme.textPrimary
+                            placeholderTextColor: Theme.textDisabled
+                            background: null
+                        }
+                    }
+                }
+                GelButton {
+                    text: "Import"
+                    small: true
+                    enabled: importArea.text.trim().length > 3
+                    onClicked: {
+                        const r = page.mb.importText(importArea.text)
+                        Merope.toast(r.message, r.ok ? "success" : "info")
+                        if (r.ok) importArea.text = ""
                     }
                 }
             }
