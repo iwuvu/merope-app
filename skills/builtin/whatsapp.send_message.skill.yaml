@@ -1,0 +1,46 @@
+schema_version: 1
+id: whatsapp.send_message
+version: 1
+name: Send a WhatsApp message
+summary: Send text to a contact in WhatsApp Desktop.
+platforms: [windows, macos]
+params:
+  contact: {type: string, required: true, pii: true}
+  text: {type: string, required: true}
+safety:
+  mutating: true
+  external: true
+  destructive: false
+  confirm: halo_gate
+  idempotency_key: "wa:{{contact}}:{{text}}"
+target:
+  app: {win: WhatsApp.exe, mac: net.whatsapp.WhatsApp}
+routes:
+  - tier: 2
+    kind: mcp
+    when: {mcp_available: whatsapp}
+    server: whatsapp
+    tool: send_message
+    args: {recipient: "{{contact}}", message: "{{text}}"}
+  - tier: 3
+    kind: ax
+    steps:
+      - label: Find the chat
+        do: {ax.invoke: {query: {role: Edit, name_re: "Search"}, pattern: focus}}
+      - do: {motor.type: {text: "{{contact}}"}}
+      - do: {motor.key: {combo: Enter}}
+      - label: Write the message
+        do: {ax.set_value: {query: {role: Edit, name_re: "Type a message"}, value: "{{text}}"}}
+      - label: Send
+        gate:
+          logical: {ax.read: {query: {role: Edit, name_re: "Type a message"}}, expect: non_empty}
+          optical: {ax.find: {query: {role: Button, name_re: "^Send$"}}, reject_name_re: "Voice|Microphone|Record"}
+        do: {ax.invoke: {query: {role: Button, name_re: "^Send$"}}}
+        confirm: {roi_diff: {roi: active_window, min_ratio: 0.01, after_ms: 250}}
+  - tier: 4
+    kind: vision
+    goal: "Send the message '{{text}}' to {{contact}} in WhatsApp"
+    max_steps: 12
+promotion: {runs_t34: 0, promote_after: 2, candidates: []}
+provenance: {source: builtin, recorded_at: null}
+palette: {verb: Send WhatsApp, shortcut: null}

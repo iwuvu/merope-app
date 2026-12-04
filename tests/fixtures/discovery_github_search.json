@@ -1,0 +1,6 @@
+{"total_count": 2, "incomplete_results": false, "items": [
+ {"full_name": "chigwell/telegram-mcp", "html_url": "https://github.com/chigwell/telegram-mcp", "stargazers_count": 900,
+  "description": "Telegram MCP server", "pushed_at": "2026-11-30T00:00:00Z", "license": {"spdx_id": "Apache-2.0"}},
+ {"full_name": "someone/tg-mcp", "html_url": "https://github.com/someone/tg-mcp", "stargazers_count": 40,
+  "description": "Another Telegram MCP", "pushed_at": "2026-10-30T00:00:00Z", "license": null}
+]}

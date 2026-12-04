@@ -1,0 +1,413 @@
+{
+  "schema_version": 1,
+  "releases": [
+    {
+      "version": "1.5.12",
+      "date": "2026-12-04",
+      "summary": "Marks land on the exact words Merope names: she reads the screen with the reader built into your computer.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Circle some words",
+          "prompt": "Circle the word Settings on my screen and underline the title.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.11",
+      "date": "2026-12-04",
+      "summary": "Circles are round scribbled ovals that fit the thing they mark, and snap onto the control they name.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "See an oval",
+          "prompt": "Circle the search box on my screen.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.10",
+      "date": "2026-12-04",
+      "summary": "Merope's windows are near-black now, like HeyClicky's.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "See the new look",
+          "prompt": "Open the island.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.9",
+      "date": "2026-12-04",
+      "summary": "A sister can keep revision notes with you: questions, where you slipped, and tricks to remember.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Start revision notes",
+          "prompt": "Asterope, note this revision session with me: the questions, where I fall, and a trick to remember.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.8",
+      "date": "2026-12-04",
+      "summary": "Merope can speak with ElevenLabs voices, and switches to your next account when one runs out.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Hear her new voice",
+          "prompt": "Open Settings > Voice so I can add my ElevenLabs key.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.7",
+      "date": "2026-12-04",
+      "summary": "The island fits what it shows: a small Home card and narrower tabs.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Peek at Home",
+          "prompt": "What's running right now?",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.6",
+      "date": "2026-12-04",
+      "summary": "The island is compact: three tabs (Home, Chat, Settings) and a quieter Home.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Open the island",
+          "prompt": "What's running right now?",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.5",
+      "date": "2026-12-04",
+      "summary": "3D figures now light up and zoom in on the part Merope is naming.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Point at a part",
+          "prompt": "Show me a 3D heart and light up each chamber as you name it.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.4",
+      "date": "2026-12-04",
+      "summary": "Merope's circles, boxes, arrows and highlights are now drawn with one clean pen.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "See the pen",
+          "prompt": "Circle the most important button on my screen and highlight its label.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.3",
+      "date": "2026-12-04",
+      "summary": "When Merope explains with a drawing, each piece appears the moment she says its word.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Watch it",
+          "prompt": "Explain how the kidneys make urine and draw it.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.2",
+      "date": "2026-12-04",
+      "summary": "Merope now updates herself with no GitHub key, and the blank white box over your screen is gone.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Check for updates",
+          "prompt": "Check for updates.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.1",
+      "date": "2026-12-04",
+      "summary": "On a Mac, holding the talk key keeps Merope listening until you let go, and Settings search finds more.",
+      "permissions": [
+        "macos.input_monitoring"
+      ],
+      "try_this_now": [
+        {
+          "label": "Hold to talk",
+          "prompt": "Hold your talk key and ask me what's on your screen.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.0",
+      "date": "2026-12-04",
+      "summary": "Search Settings and your chats, and on a Mac shortcuts now record Option, Command and Control correctly.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Search settings",
+          "prompt": "Open Settings and search for push to talk.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.4.9",
+      "date": "2026-12-04",
+      "summary": "On the Mac, typing in her chat no longer crashes her, her windows open in front, and clicks pass through her overlay.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Type to her",
+          "prompt": "What can you do on this Mac?",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.4.8",
+      "date": "2026-12-04",
+      "summary": "Sign in to Claude right inside Merope: approve in your browser, paste the code, done (Terminal only as a backup).",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Check your sign-in",
+          "prompt": "Which Claude plan am I signed in with?",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.4.7",
+      "date": "2026-12-04",
+      "summary": "An idle Merope no longer slows your Mac: her overlay rests when nothing moves, and she never relaunches by herself.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Point at something",
+          "prompt": "Point at the clock on my screen.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.4.6",
+      "date": "2026-12-04",
+      "summary": "The Mac app opens again: its launcher had Windows line endings since v1.4.3.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Say hi",
+          "prompt": "Say hi and tell me which version you are.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.4.5",
+      "date": "2026-12-04",
+      "summary": "A newly downloaded Merope.app installs over the old one keeping your data, and Settings › General can uninstall her cleanly.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Which version?",
+          "prompt": "Which version of Merope am I running?",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.4.4",
+      "date": "2026-12-04",
+      "summary": "On a new device the tour asks for every permission and your Claude or ChatGPT sign-in first, and Show me buttons prove each step on your real screen.",
+      "permissions": [
+        "macos.accessibility",
+        "macos.screen_recording",
+        "macos.input_monitoring",
+        "macos.microphone"
+      ],
+      "try_this_now": [
+        {
+          "label": "Replay the tour",
+          "prompt": "Show me the welcome tour again.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.4.3",
+      "date": "2026-12-03",
+      "summary": "Merope starts without freezing, quits when you quit, and her overlay never traps your mouse.",
+      "permissions": [
+        "macos.accessibility",
+        "macos.input_monitoring"
+      ],
+      "try_this_now": [
+        {
+          "label": "Say hi",
+          "prompt": "Say hi and tell me what's on my screen.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.4.2",
+      "date": "2026-12-03",
+      "summary": "On a Mac, Merope now shows Right Option as her talk key, the key she really listens for.",
+      "permissions": [
+        "macos.input_monitoring",
+        "macos.accessibility"
+      ],
+      "try_this_now": [
+        {
+          "label": "Say hi",
+          "prompt": "Hold Right Option, say hi, and let go.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.4.1",
+      "date": "2026-12-03",
+      "summary": "Before clicking through an app, Merope looks for a free connector or public API for it, asks you once, and keeps using it after that.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Find free MCPs & APIs",
+          "prompt": "Find free local MCP servers and public APIs for WhatsApp, Notion, or Browser automation",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Free weather API",
+          "prompt": "Is there a free API for the weather in Muscat? Use it to tell me tomorrow's forecast.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": [
+        {
+          "title": "Free connectors, found by her",
+          "text": "She checks a daily-refreshed list of free local MCP servers and public APIs before using the screen, and asks you once before adding one."
+        }
+      ]
+    },
+    {
+      "version": "1.4.0",
+      "date": "2026-12-03",
+      "summary": "Merope now frames the window she is working in with a soft halo, tries the surest route first (app API, then MCP, then the accessibility tree, and only then vision), and checks every click before moving on.",
+      "permissions": [
+        "motor.daemon",
+        "windows.dpi_per_monitor_v2",
+        "windows.uia",
+        "windows.integrity",
+        "macos.accessibility",
+        "macos.screen_recording",
+        "macos.input_monitoring",
+        "macos.apple_events"
+      ],
+      "try_this_now": [
+        {
+          "label": "Send a message, with your OK",
+          "prompt": "Send \"On my way\" to Sam on WhatsApp, and ask me before you send it.",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Find free MCPs & APIs",
+          "prompt": "Find free local MCP servers and public APIs for WhatsApp, Notion, or Browser automation",
+          "action_id": "merope.discover",
+          "params": {
+            "target": "WhatsApp"
+          }
+        },
+        {
+          "label": "Record a desktop skill",
+          "prompt": "Record me renaming one file in Explorer, then turn it into a skill I can reuse without tokens.",
+          "action_id": "merope.record_desktop",
+          "params": {
+            "name": "Rename a file"
+          }
+        },
+        {
+          "label": "Click by name, in the background",
+          "prompt": "In Notepad, type hello into the text area using the accessibility tree, with no mouse.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": [
+        {
+          "title": "The halo",
+          "text": "A soft light around the window Merope is using: calm while she looks, brighter while she works, amber when she is waiting for you or you take over, red if she stops."
+        },
+        {
+          "title": "Status pill and Esc",
+          "text": "A small pill at the top of that window shows the route (T1 to T4) and the step in plain words. Press Esc or Stop at any time."
+        },
+        {
+          "title": "Cmd/Ctrl+Shift+K palette",
+          "text": "Type what you want to do; every action starts with a verb and shows which route it will take. Inside Merope windows, Cmd/Ctrl+K works too."
+        },
+        {
+          "title": "Surest route first",
+          "text": "Merope tries an app API or CLI, then an MCP server, then the accessibility tree, and uses vision only when nothing else works."
+        },
+        {
+          "title": "Safer, verified clicks",
+          "text": "Before a click she checks that what she sees matches what the app reports (Send, not the microphone), and after it she looks again to confirm it worked."
+        },
+        {
+          "title": "She steps aside",
+          "text": "Move your mouse or type while she works and she pauses at once, then picks up again when you are done."
+        },
+        {
+          "title": "Record a skill",
+          "text": "Show her a task once. She drops the wasted clicks, finds shortcuts, and keeps it as a skill you can run again."
+        },
+        {
+          "title": "Accessibility driver and desktop recorder",
+          "text": "Merope can now click and fill controls by name in the background (munim-computer-use, [Tier 3 · AXTree]) and learn from one recorded demo (OpenAdapt), with each checked step marked [Verified ✓]."
+        }
+      ]
+    }
+  ]
+}

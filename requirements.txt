@@ -1,0 +1,44 @@
+numpy
+sounddevice
+mss
+Pillow
+PySide6-Essentials>=6.8
+requests
+keyboard; sys_platform == "win32"
+faster-whisper
+# CUDA for faster-whisper on Windows (macOS runs it on the CPU, int8)
+nvidia-cublas-cu12; sys_platform == "win32"
+nvidia-cudnn-cu12==9.*; sys_platform == "win32"
+pyttsx3
+# optional, nicer voice (also download the model files, see README; scripts/setup_mac.sh does it on a Mac):
+# kokoro-onnx
+edge-tts
+soundfile
+moderngl==5.13.0
+trimesh
+psutil
+websocket-client
+anthropic
+# merope.plat backends (OS boundary)
+comtypes; sys_platform == "win32"
+pyobjc-core; sys_platform == "darwin"
+pyobjc-framework-Quartz; sys_platform == "darwin"
+pyobjc-framework-ApplicationServices; sys_platform == "darwin"
+pyobjc-framework-Cocoa; sys_platform == "darwin"
+pyobjc-framework-AVFoundation; sys_platform == "darwin"
+# reading the words on screen so marks snap onto the text they name (merope/ocr.py, merope/marksnap.py)
+pyobjc-framework-Vision; sys_platform == "darwin"
+winrt-runtime; sys_platform == "win32"
+winrt-Windows.Media.Ocr; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging; sys_platform == "win32"
+winrt-Windows.Storage.Streams; sys_platform == "win32"
+winrt-Windows.Foundation; sys_platform == "win32"
+winrt-Windows.Foundation.Collections; sys_platform == "win32"
+winrt-Windows.Globalization; sys_platform == "win32"
+# API keys in the macOS Keychain (merope/secrets.py); Windows uses DPAPI
+keyring; sys_platform == "darwin"
+# orchestrator: skills, protocol, shell link, MCP client (ADR-001)
+pyyaml
+jsonschema
+websockets>=13
+mcp>=2.3,<3

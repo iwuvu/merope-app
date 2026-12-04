@@ -1,0 +1,138 @@
+{
+ "notion": {
+  "slug": "notion",
+  "title": "Notion",
+  "hex": "#000000"
+ },
+ "linear": {
+  "slug": "linear",
+  "title": "Linear",
+  "hex": "#5E6AD2"
+ },
+ "github": {
+  "slug": "github",
+  "title": "GitHub",
+  "hex": "#181717"
+ },
+ "atlassian": {
+  "slug": "atlassian",
+  "title": "Atlassian",
+  "hex": "#0052CC"
+ },
+ "sentry": {
+  "slug": "sentry",
+  "title": "Sentry",
+  "hex": "#362D59"
+ },
+ "stripe": {
+  "slug": "stripe",
+  "title": "Stripe",
+  "hex": "#635BFF"
+ },
+ "zapier": {
+  "slug": "zapier",
+  "title": "Zapier",
+  "hex": "#FF4F00"
+ },
+ "cloudflare": {
+  "slug": "cloudflare",
+  "title": "Cloudflare",
+  "hex": "#F38020"
+ },
+ "cloudflare-docs": {
+  "slug": "cloudflare",
+  "title": "Cloudflare",
+  "hex": "#F38020"
+ },
+ "intercom": {
+  "slug": "intercom",
+  "title": "Intercom",
+  "hex": "#6AFDEF"
+ },
+ "paypal": {
+  "slug": "paypal",
+  "title": "PayPal",
+  "hex": "#002991"
+ },
+ "square": {
+  "slug": "square",
+  "title": "Square",
+  "hex": "#3E4348"
+ },
+ "webflow": {
+  "slug": "webflow",
+  "title": "Webflow",
+  "hex": "#146EF5"
+ },
+ "supabase": {
+  "slug": "supabase",
+  "title": "Supabase",
+  "hex": "#3FCF8E"
+ },
+ "huggingface": {
+  "slug": "huggingface",
+  "title": "Hugging Face",
+  "hex": "#FFD21E"
+ },
+ "neon": {
+  "slug": "neon",
+  "title": "Neon",
+  "hex": "#34D59A"
+ },
+ "netlify": {
+  "slug": "netlify",
+  "title": "Netlify",
+  "hex": "#000000"
+ },
+ "wix": {
+  "slug": "wix",
+  "title": "Wix",
+  "hex": "#0C6EFC"
+ },
+ "airtable": {
+  "slug": "airtable",
+  "title": "Airtable",
+  "hex": "#18BFFF"
+ },
+ "clickup": {
+  "slug": "clickup",
+  "title": "ClickUp",
+  "hex": "#7B68EE"
+ },
+ "todoist": {
+  "slug": "todoist",
+  "title": "Todoist",
+  "hex": "#E44332"
+ },
+ "google": {
+  "slug": "google",
+  "title": "Google",
+  "hex": "#4285F4"
+ },
+ "gmail": {
+  "slug": "gmail",
+  "title": "Gmail",
+  "hex": "#EA4335"
+ },
+ "googlecalendar": {
+  "slug": "googlecalendar",
+  "title": "Google Calendar",
+  "hex": "#4285F4"
+ },
+ "googledrive": {
+  "slug": "googledrive",
+  "title": "Google Drive",
+  "hex": "#4285F4"
+ },
+ "obsidian": {
+  "slug": "obsidian",
+  "title": "Obsidian",
+  "hex": "#7C3AED"
+ },
+ "browser": {
+  "slug": "googlechrome",
+  "title": "Google Chrome",
+  "hex": "#4285F4"
+ },
+ "_source": "Simple Icons 16.38.1 (CC0 1.0), https://simpleicons.org"
+}

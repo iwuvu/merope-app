@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Merope</string>
+  <key>CFBundleDisplayName</key><string>Merope</string>
+  <key>CFBundleIdentifier</key><string>com.iwuvu.merope</string>
+  <key>CFBundleExecutable</key><string>Merope</string>
+  <key>CFBundleIconFile</key><string>Merope</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>__VERSION__</string>
+  <key>CFBundleVersion</key><string>__VERSION__</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Merope listens when you hold the key or say her name.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Merope opens Terminal once to finish setting herself up.</string>
+</dict>
+</plist>

@@ -1,0 +1,1848 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://merope.local/protocol/merope-rpc.schema.json",
+  "title": "Merope RPC",
+  "description": "JSON-RPC 2.0 contract between Shell (Tauri), Orchestrator (Python) and Motor (Rust). Single source of truth: Python/TS/Rust types are generated from this file. See docs/adr/0001-architecture-and-oss-map.md.",
+  "x-protocol-version": "1.0.0",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/Notification"
+    },
+    {
+      "$ref": "#/$defs/Response"
+    },
+    {
+      "$ref": "#/$defs/ErrorResponse"
+    }
+  ],
+  "$defs": {
+    "Meta": {
+      "type": "object",
+      "required": [
+        "trace_id",
+        "ts"
+      ],
+      "properties": {
+        "trace_id": {
+          "type": "string",
+          "minLength": 8
+        },
+        "step_id": {
+          "type": "string"
+        },
+        "tier": {
+          "$ref": "#/$defs/Tier"
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix epoch seconds, float."
+        }
+      },
+      "additionalProperties": false
+    },
+    "Id": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "Tier": {
+      "type": "integer",
+      "enum": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "Point": {
+      "type": "object",
+      "required": [
+        "x",
+        "y"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Rect": {
+      "type": "object",
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "w": {
+          "type": "number",
+          "minimum": 0
+        },
+        "h": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "WindowRef": {
+      "type": "object",
+      "description": "A top-level window. hwnd on Windows, pid+window_number on macOS.",
+      "properties": {
+        "hwnd": {
+          "type": "integer"
+        },
+        "pid": {
+          "type": "integer"
+        },
+        "window_number": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    },
+    "AxQuery": {
+      "type": "object",
+      "description": "Find an accessibility element. role uses UIA ControlType names; Motor maps them to AXRole on macOS.",
+      "properties": {
+        "role": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "name_re": {
+          "type": "string"
+        },
+        "automation_id": {
+          "type": "string"
+        },
+        "ancestor": {
+          "$ref": "#/$defs/AxQuery"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    },
+    "AxRef": {
+      "type": "string",
+      "description": "Opaque element handle from ax.snapshot/ax.find, valid until the next snapshot of that window."
+    },
+    "Mods": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "ctrl",
+          "alt",
+          "shift",
+          "meta"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "DryRunPreview": {
+      "type": "object",
+      "required": [
+        "bbox_preview"
+      ],
+      "properties": {
+        "bbox_preview": {
+          "$ref": "#/$defs/Rect"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Point"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Request": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "meta"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "method": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object"
+        },
+        "meta": {
+          "$ref": "#/$defs/Meta"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/MethodParams"
+        }
+      ]
+    },
+    "Notification": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "method",
+        "meta"
+      ],
+      "not": {
+        "required": [
+          "id"
+        ]
+      },
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object"
+        },
+        "meta": {
+          "$ref": "#/$defs/Meta"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/EventParams"
+        }
+      ]
+    },
+    "Response": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "result": {}
+      },
+      "additionalProperties": false
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "error"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message"
+          ],
+          "properties": {
+            "code": {
+              "type": "integer",
+              "description": "JSON-RPC standard codes plus Merope codes: -32004 TargetNotFound (ax.invoke/set_value/read), -32010 MutexPreempted, -32011 GateMismatch (optical and logical state disagree), -32012 PermissionMissing, -32013 DiffUnconfirmed, -32014 ProtocolVersionMismatch, -32015 Killed (Esc)."
+            },
+            "message": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "MethodParams": {
+      "description": "Per-method params. A request whose method is not listed here is invalid.",
+      "properties": {
+        "method": {
+          "enum": [
+            "sys.hello",
+            "sys.ping",
+            "sys.shutdown",
+            "mutex.acquire",
+            "mutex.release",
+            "motor.move",
+            "motor.click",
+            "motor.drag",
+            "motor.scroll",
+            "motor.type",
+            "motor.key",
+            "motor.paste",
+            "ax.snapshot",
+            "ax.find",
+            "ax.invoke",
+            "ax.set_value",
+            "ax.read",
+            "screen.capture",
+            "screen.roi_diff",
+            "screen.settle",
+            "halo.attach",
+            "halo.detach",
+            "palette.list_actions",
+            "palette.run",
+            "skill.list",
+            "skill.run",
+            "skill.record_start",
+            "skill.record_stop",
+            "skill.rea_propose",
+            "skill.promote",
+            "preflight.run",
+            "task.abort",
+            "record.start",
+            "record.stop"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "sys.hello"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.sys.hello"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "mutex.acquire"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.mutex.acquire"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "mutex.release"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.mutex.release"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "motor.move"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.motor.move"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "motor.click"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.motor.click"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "motor.drag"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.motor.drag"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "motor.scroll"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.motor.scroll"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "motor.type"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.motor.type"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "motor.key"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.motor.key"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "motor.paste"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.motor.paste"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ax.snapshot"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.ax.snapshot"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ax.find"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.ax.find"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ax.invoke"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.ax.invoke"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ax.set_value"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.ax.set_value"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ax.read"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.ax.read"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "screen.capture"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.screen.capture"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "screen.roi_diff"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.screen.roi_diff"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "screen.settle"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.screen.settle"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "halo.attach"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.halo.attach"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "palette.run"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.palette.run"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "skill.run"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.skill.run"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "skill.promote"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.skill.id"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "skill.rea_propose"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.skill.rea_propose"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "record.start"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.record.start"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "record.stop"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.record.stop"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "EventParams": {
+      "properties": {
+        "method": {
+          "enum": [
+            "sys.log",
+            "mutex.preempted",
+            "mutex.killed",
+            "ax.focus_changed",
+            "ax.window_moved",
+            "tier.step",
+            "tier.escalated",
+            "halo.geometry",
+            "gate.confirm_reply",
+            "task.finished",
+            "gate.confirm_request",
+            "tier.verified",
+            "halo.state"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "mutex.preempted"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.mutex.preempted"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ax.window_moved"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.ax.window_moved"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "tier.step"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.tier.step"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "tier.escalated"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.tier.escalated"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "halo.geometry"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.halo.geometry"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "gate.confirm_reply"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.gate.confirm_reply"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "task.finished"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.task.finished"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "gate.confirm_request"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.gate.confirm_request"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "tier.verified"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.tier.verified"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "halo.state"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.halo.state"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "p.sys.hello": {
+      "type": "object",
+      "required": [
+        "protocol_version",
+        "role"
+      ],
+      "properties": {
+        "protocol_version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        },
+        "role": {
+          "enum": [
+            "shell",
+            "orchestrator",
+            "motor"
+          ]
+        },
+        "caps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "token": {
+          "type": "string",
+          "description": "Per-launch secret passed by environment variable from the Shell."
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.mutex.acquire": {
+      "type": "object",
+      "required": [
+        "task_id",
+        "mode"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "yield",
+            "focus_lock"
+          ],
+          "description": "yield (default): physical input pauses Merope. focus_lock: physical input is swallowed; Esc still kills."
+        },
+        "ttl_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 600000
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.mutex.release": {
+      "type": "object",
+      "required": [
+        "task_id"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.motor.move": {
+      "type": "object",
+      "required": [
+        "to"
+      ],
+      "properties": {
+        "to": {
+          "$ref": "#/$defs/Point"
+        },
+        "profile": {
+          "enum": [
+            "human",
+            "fast"
+          ],
+          "default": "human"
+        },
+        "hover_dwell_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.motor.click": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/Point"
+        },
+        "button": {
+          "enum": [
+            "left",
+            "right",
+            "middle"
+          ],
+          "default": "left"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "default": 1
+        },
+        "mods": {
+          "$ref": "#/$defs/Mods"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.motor.drag": {
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Point"
+        },
+        "to": {
+          "$ref": "#/$defs/Point"
+        },
+        "button": {
+          "enum": [
+            "left",
+            "right",
+            "middle"
+          ],
+          "default": "left"
+        },
+        "mods": {
+          "$ref": "#/$defs/Mods"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.motor.scroll": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/Point"
+        },
+        "dx": {
+          "type": "number",
+          "default": 0
+        },
+        "dy": {
+          "type": "number",
+          "default": 0
+        },
+        "inertial": {
+          "type": "boolean",
+          "default": true
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.motor.type": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "cadence": {
+          "enum": [
+            "human",
+            "fast"
+          ],
+          "default": "human"
+        },
+        "secret": {
+          "type": "boolean",
+          "default": false,
+          "description": "Mask in logs, Halo and recordings."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.motor.key": {
+      "type": "object",
+      "required": [
+        "combo"
+      ],
+      "properties": {
+        "combo": {
+          "type": "string",
+          "description": "e.g. \"ctrl+shift+t\", \"Enter\"; meta = Win/Cmd."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.motor.paste": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "secret": {
+          "type": "boolean",
+          "default": false
+        },
+        "private_clipboard": {
+          "type": "boolean",
+          "default": true,
+          "description": "Skip clipboard history and cloud sync (as winput.paste_text does today)."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.ax.snapshot": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "$ref": "#/$defs/WindowRef"
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "roi": {
+          "$ref": "#/$defs/Rect"
+        },
+        "deadline_ms": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 10000,
+          "default": 400
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.ax.find": {
+      "type": "object",
+      "required": [
+        "query"
+      ],
+      "properties": {
+        "query": {
+          "$ref": "#/$defs/AxQuery"
+        },
+        "window": {
+          "$ref": "#/$defs/WindowRef"
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.ax.invoke": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/AxRef"
+        },
+        "query": {
+          "$ref": "#/$defs/AxQuery"
+        },
+        "pattern": {
+          "enum": [
+            "invoke",
+            "toggle",
+            "select",
+            "expand",
+            "collapse",
+            "focus"
+          ],
+          "default": "invoke"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "ref"
+          ]
+        },
+        {
+          "required": [
+            "query"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "p.ax.set_value": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/AxRef"
+        },
+        "query": {
+          "$ref": "#/$defs/AxQuery"
+        },
+        "value": {
+          "type": "string"
+        },
+        "secret": {
+          "type": "boolean",
+          "default": false
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "ref"
+          ]
+        },
+        {
+          "required": [
+            "query"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "p.ax.read": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/AxRef"
+        },
+        "query": {
+          "$ref": "#/$defs/AxQuery"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "ref"
+          ]
+        },
+        {
+          "required": [
+            "query"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "p.screen.capture": {
+      "type": "object",
+      "properties": {
+        "roi": {
+          "$ref": "#/$defs/Rect"
+        },
+        "window": {
+          "$ref": "#/$defs/WindowRef"
+        },
+        "max_side": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 1024,
+          "default": 1024,
+          "description": "FinOps cap (CLAUDE.md §5): never above 1024."
+        },
+        "baseline": {
+          "type": "boolean",
+          "default": false,
+          "description": "Keep as a baseline for a later roi_diff; returns baseline_id."
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.screen.roi_diff": {
+      "type": "object",
+      "required": [
+        "roi",
+        "baseline_id"
+      ],
+      "properties": {
+        "roi": {
+          "$ref": "#/$defs/Rect"
+        },
+        "baseline_id": {
+          "type": "string"
+        },
+        "after_ms": {
+          "type": "integer",
+          "minimum": 150,
+          "maximum": 400,
+          "default": 250
+        },
+        "min_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.screen.settle": {
+      "type": "object",
+      "properties": {
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 10000
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.halo.attach": {
+      "type": "object",
+      "required": [
+        "target"
+      ],
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/WindowRef"
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.gate.confirm_request": {
+      "type": "object",
+      "required": [
+        "gate_id",
+        "action",
+        "risk"
+      ],
+      "properties": {
+        "gate_id": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "description": "Plain-language action shown in the Halo pill."
+        },
+        "risk": {
+          "enum": [
+            "external",
+            "destructive",
+            "secret"
+          ]
+        },
+        "detail": {
+          "type": "object",
+          "description": "Raw spec, shown only in a collapsed drawer."
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.palette.run": {
+      "type": "object",
+      "required": [
+        "action_id"
+      ],
+      "properties": {
+        "action_id": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.skill.run": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        },
+        "max_tier": {
+          "$ref": "#/$defs/Tier"
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.skill.id": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.skill.rea_propose": {
+      "type": "object",
+      "required": [
+        "recording_id"
+      ],
+      "properties": {
+        "recording_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.mutex.preempted": {
+      "type": "object",
+      "required": [
+        "task_id",
+        "cause"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "cause": {
+          "enum": [
+            "physical_mouse",
+            "physical_key",
+            "esc"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.ax.window_moved": {
+      "type": "object",
+      "required": [
+        "window",
+        "rect"
+      ],
+      "properties": {
+        "window": {
+          "$ref": "#/$defs/WindowRef"
+        },
+        "rect": {
+          "$ref": "#/$defs/Rect"
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.tier.step": {
+      "type": "object",
+      "required": [
+        "tier",
+        "step",
+        "of",
+        "label"
+      ],
+      "properties": {
+        "tier": {
+          "$ref": "#/$defs/Tier"
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "of": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Human-readable, no raw logs (CLAUDE.md §3.2)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.tier.escalated": {
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "reason"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Tier"
+        },
+        "to": {
+          "$ref": "#/$defs/Tier"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.halo.geometry": {
+      "type": "object",
+      "required": [
+        "window",
+        "rect",
+        "dpi"
+      ],
+      "properties": {
+        "window": {
+          "$ref": "#/$defs/WindowRef"
+        },
+        "rect": {
+          "$ref": "#/$defs/Rect"
+        },
+        "dpi": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 8
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.gate.confirm_reply": {
+      "type": "object",
+      "required": [
+        "gate_id",
+        "ok"
+      ],
+      "properties": {
+        "gate_id": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.record.start": {
+      "type": "object",
+      "required": [
+        "recording_id",
+        "dir"
+      ],
+      "properties": {
+        "recording_id": {
+          "type": "string"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "keyframes": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.record.stop": {
+      "type": "object",
+      "required": [
+        "recording_id"
+      ],
+      "properties": {
+        "recording_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.task.finished": {
+      "type": "object",
+      "required": [
+        "task_id",
+        "ok"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "tier": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Tier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "escalations": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.tier.verified": {
+      "type": "object",
+      "required": [
+        "step",
+        "ok"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "how": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Plain words: what confirmed it."
+        },
+        "ratio": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false,
+      "description": "A step was confirmed (Halo card [Verified ✓])."
+    },
+    "e.halo.state": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "idle",
+            "looking",
+            "acting",
+            "waiting",
+            "stopped"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

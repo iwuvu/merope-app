@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/motor", "apps/shell/src-tauri"]
+
+[workspace.package]
+edition = "2021"
+license = "UNLICENSED"
+version = "0.1.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# dependencies optimised in dev builds: screen capture/diff in debug was ~600 ms per full frame
+[profile.dev.package."*"]
+opt-level = 2

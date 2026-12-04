@@ -1,0 +1,617 @@
+# Merope route catalog: high-yield apps and their Tier 1 / Tier 2 / OS-native routes
+# Date: 2026-12-03
+# Built for: Merope route ladder (Tier 1 API/CLI -> Tier 2 MCP -> Tier 3 accessibility tree -> Tier 4 vision)
+#
+# Sources used:
+#   - GitHub REST API (gh api repos/<owner>/<repo>): stars, SPDX license, last push date, archived flag,
+#     checked on 2026-12-03. Stars are rounded. last_activity = last push to the default repo.
+#   - PyPI JSON API (pypi.org/pypi/<pkg>/json) for packages whose GitHub repo moved or vanished.
+#   - Official MCP registry (registry.modelcontextprotocol.io/v0.1/servers?search=...): very noisy,
+#     mostly hosted SaaS wrappers; used only to confirm a few entries (zotero, anki, youtube).
+#   - punkpeye/awesome-mcp-servers and GitHub search for MCP servers.
+#
+# Verification legend:
+#   verified: true   -> repo/package was fetched on 2026-12-03 and exists.
+#   verified: false  -> written from memory or docs, not fetched; check before wiring into Merope.
+#   Official vendor APIs/CLIs (Graph, Google APIs, Slack, etc.) are not star-counted; stars: null.
+#
+# Risk legend:
+#   low    = official API or local-only scripting; no ToS issue.
+#   medium = unofficial but tolerated / read-only / local data; small chance of breakage or rate limits.
+#   high   = automates a personal account against ToS; account ban is a real possibility. Use only with
+#            the owner's explicit opt-in, on a throwaway or low-value account where possible, human-paced.
+#
+# Skipped on purpose: banking apps (no automation), Netflix/Talabat/Careem write actions (no API; browser only).
+
+meta_sources:
+  - {name: "public-apis/public-apis", url: "https://github.com/public-apis/public-apis", stars: 503000, notes: "Catalog of free public (mostly official) APIs; good for data, weak for personal-account automation."}
+  - {name: "alexgaoth/awesome-reverse-engineered", url: "https://github.com/alexgaoth/awesome-reverse-engineered", stars: 1700, last_activity: "2026-12-03", notes: "'Don't reverse engineer it twice': 17,000+ tools built by reverse engineering closed apps and APIs. Best single list for unofficial clients."}
+  - {name: "punkpeye/awesome-mcp-servers", url: "https://github.com/punkpeye/awesome-mcp-servers", stars: 99000, notes: "Largest curated MCP list; first stop for Tier 2."}
+  - {name: "Official MCP registry", url: "https://registry.modelcontextprotocol.io/v0.1/servers?search=<name>", notes: "Machine-readable, but search results are dominated by hosted SaaS wrappers; filter by repository URL."}
+  - {name: "modelcontextprotocol/servers", url: "https://github.com/modelcontextprotocol/servers", stars: 92000, notes: "Reference servers (filesystem, fetch, git, memory...)."}
+  - {name: "wong2/awesome-mcp-servers", url: "https://github.com/wong2/awesome-mcp-servers", stars: 4400}
+  - {name: "TensorBlock/awesome-mcp-servers", url: "https://github.com/TensorBlock/awesome-mcp-servers", stars: 1200}
+  - {name: "APIs-guru/openapi-directory", url: "https://github.com/APIs-guru/openapi-directory", stars: 4600, notes: "OpenAPI specs for thousands of official APIs; can auto-generate tool schemas."}
+  - {name: "goodnight000/api-anything", url: "https://github.com/goodnight000/api-anything", stars: 4200, license: MIT, last_activity: "2026-12-03", notes: "Turns any website into a callable API learned from its own frontend traffic, self-healing. Named in Merope CLAUDE.md as the Traffic-to-API pattern; the fallback for every app below with tier1 = []."}
+  - {name: "HKUDS/CLI-Anything", url: "https://github.com/HKUDS/CLI-Anything", stars: 70000, notes: "Generates agent-friendly CLIs for desktop software ('CLI-Hub'). Closest match to an 'api-anything' catalog."}
+  - {name: "jackwener/OpenCLI", url: "https://github.com/jackwener/OpenCLI", stars: 31600, notes: "Turns websites into CLIs using the user's logged-in browser. Useful Tier 1 for apps with no API (Talabat, Careem, Amazon)."}
+  - {name: "Panniantong/Agent-Reach", url: "https://github.com/Panniantong/Agent-Reach", stars: 117000, notes: "One CLI to read/search Twitter, Reddit, YouTube, GitHub, Bilibili, XiaoHongShu without API fees (scraping; read-only)."}
+  - {name: "alufers/mitmproxy2swagger", url: "https://github.com/alufers/mitmproxy2swagger", stars: 9700, notes: "Reverse-engineer a private web API into an OpenAPI spec from captured traffic. Pair with mitmproxy/mitmproxy (47k)."}
+  - {name: "Integuru-AI/Integuru", url: "https://github.com/Integuru-AI/Integuru", stars: 4800, license: "AGPL-3.0", notes: "LLM agent that builds integrations from browser network traffic (HAR). AGPL: do not bundle into Merope."}
+  - {name: "mautrix bridges", url: "https://github.com/mautrix", notes: "Matrix bridges for WhatsApp/Telegram/Signal (AGPL); one protocol to talk to many messengers."}
+
+apps:
+
+# ---------------- messaging ----------------
+- app: WhatsApp
+  category: messaging
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Baileys", url: "https://github.com/WhiskeySockets/Baileys", kind: unofficial, lang: TypeScript/JS, license: MIT, stars: 11800, last_activity: "2026-12-03", auth: qr, risk: high, verified: true, notes: "WhatsApp Web multi-device protocol over WebSocket, no browser. Bans happen on bulk/new numbers; keep human-paced."}
+    - {name: "whatsmeow", url: "https://github.com/tulir/whatsmeow", kind: unofficial, lang: Go, license: MPL-2.0, stars: 8000, last_activity: "2026-12-02", auth: qr, risk: high, verified: true, notes: "Most stable protocol client; powers mautrix-whatsapp and lharries/whatsapp-mcp."}
+    - {name: "whatsapp-web.js", url: "https://github.com/wwebjs/whatsapp-web.js", kind: unofficial, lang: JavaScript, license: Apache-2.0, stars: 23000, last_activity: "2026-11-29", auth: qr, risk: high, verified: true, notes: "Drives WhatsApp Web in Puppeteer; heavier but closer to real-user behaviour."}
+    - {name: "WhatsApp Business Cloud API", url: "https://developers.facebook.com/docs/whatsapp/cloud-api", kind: official, lang: REST, license: proprietary, stars: null, last_activity: null, auth: token, risk: low, verified: false, notes: "Business numbers only, template messages; not for a personal account."}
+  tier2_mcp:
+    - {name: "lharries/whatsapp-mcp", url: "https://github.com/lharries/whatsapp-mcp", license: MIT, notes: "7k stars; whatsmeow bridge + SQLite; last push 2025-07, so check it still links."}
+    - {name: "jlucaso1/whatsapp-mcp-ts", url: "https://github.com/jlucaso1/whatsapp-mcp-ts", license: none, notes: "Baileys-based, small (76 stars)."}
+  os_native:
+    - {kind: url_scheme, example: "whatsapp://send?phone=96899999999&text=hello  (opens desktop app with draft; user presses Enter)"}
+    - {kind: url_scheme, example: "https://wa.me/96899999999?text=hello"}
+  recommended: "Default to whatsapp://send deep link + Tier 3 to press Send (zero ban risk); use whatsmeow/whatsapp-mcp only if owner opts in to reading chats."
+
+- app: Telegram
+  category: messaging
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Telethon", url: "https://codeberg.org/Lonami/Telethon", kind: unofficial, lang: Python, license: MIT, stars: 12000, last_activity: "2026-02-21 (GitHub archived; moved to Codeberg; PyPI 1.46.0)", auth: token, risk: medium, verified: true, notes: "MTProto user-account client (api_id/api_hash + phone code). Telegram allows third-party clients; spam = ban."}
+    - {name: "Kurigram (Pyrogram fork)", url: "https://github.com/kurigram-org/kurigram", kind: unofficial, lang: Python, license: LGPL-3.0, stars: 860, last_activity: "2026-12-03", auth: token, risk: medium, verified: true, notes: "Pyrogram itself is archived (2024-12); Kurigram is the maintained fork."}
+    - {name: "TDLib", url: "https://github.com/tdlib/td", kind: official, lang: C++ (JSON bindings), license: BSL-1.0, stars: 9400, last_activity: "2026-12-01", auth: token, risk: low, verified: true, notes: "Telegram's own client library; most robust, heavier to build."}
+    - {name: "Bot API (python-telegram-bot / aiogram)", url: "https://github.com/python-telegram-bot/python-telegram-bot", kind: official, lang: Python, license: GPL-3.0, stars: 29600, last_activity: "2026-12-02", auth: token, risk: low, verified: true, notes: "Bot account only; ideal for Merope to notify the owner."}
+  tier2_mcp:
+    - {name: "chigwell/telegram-mcp", url: "https://github.com/chigwell/telegram-mcp", license: Apache-2.0, notes: "2.1k stars, Telethon-based, active."}
+  os_native:
+    - {kind: url_scheme, example: "tg://resolve?domain=<username>  |  tg://msg?text=hello&to=<username>"}
+  recommended: "Telethon/telegram-mcp first: Telegram officially permits API clients, so it's the safest messenger to automate fully."
+
+- app: Signal
+  category: messaging
+  platforms: [windows, macos]
+  tier1:
+    - {name: "signal-cli", url: "https://github.com/AsamK/signal-cli", kind: cli, lang: Java, license: GPL-3.0, stars: 5100, last_activity: "2026-11-14", auth: qr, risk: medium, verified: true, notes: "Link as secondary device (QR) or register a number. JSON-RPC daemon mode. Unofficial but long-standing."}
+    - {name: "signal-cli-rest-api", url: "https://github.com/bbernhard/signal-cli-rest-api", kind: unofficial, lang: Go, license: MIT, stars: 2900, last_activity: "2026-11-24", auth: qr, risk: medium, verified: true, notes: "REST wrapper around signal-cli in Docker."}
+  tier2_mcp:
+    - {name: "rymurr/signal-mcp", url: "https://github.com/rymurr/signal-mcp", license: none, notes: "Tiny (26 stars), last push 2025-04; prototype quality."}
+  os_native:
+    - {kind: url_scheme, example: "sgnl://signal.me/#p/+96899999999  (unverified on desktop)"}
+  recommended: "signal-cli in JSON-RPC daemon mode, linked as a secondary device; skip the MCP."
+
+- app: Discord
+  category: messaging
+  platforms: [windows, macos]
+  tier1:
+    - {name: "discord.py (bot)", url: "https://github.com/Rapptz/discord.py", kind: official, lang: Python, license: MIT, stars: 16200, last_activity: "2026-09-07", auth: token, risk: low, verified: true, notes: "Bot accounts via official API."}
+    - {name: "discord.js (bot)", url: "https://github.com/discordjs/discord.js", kind: official, lang: TypeScript, license: Apache-2.0, stars: 26800, last_activity: "2026-12-03", auth: token, risk: low, verified: true}
+    - {name: "discord.py-self", url: "https://github.com/dolfies/discord.py-self", kind: unofficial, lang: Python, license: MIT, stars: 1300, last_activity: "2026-08-07", auth: token, risk: high, verified: true, notes: "Self-bot on user token; explicitly against Discord ToS, bans are common."}
+  tier2_mcp:
+    - {name: "SaseQ/discord-mcp", url: "https://github.com/SaseQ/discord-mcp", license: MIT, notes: "630 stars, bot-token based, active."}
+    - {name: "v-3/discordmcp", url: "https://github.com/v-3/discordmcp", license: none, notes: "Bot-token; last push 2025-01."}
+  os_native:
+    - {kind: url_scheme, example: "discord://-/channels/<guild_id>/<channel_id>"}
+  recommended: "Bot + discord-mcp for servers the owner controls; for DMs use the deep link + Tier 3 (never self-bot)."
+
+- app: Slack
+  category: messaging
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Slack Web API (python-slack-sdk)", url: "https://github.com/slackapi/python-slack-sdk", kind: official, lang: Python, license: MIT, stars: 4000, last_activity: "2026-12-03", auth: oauth, risk: low, verified: true, notes: "User token (xoxp) can act as the user."}
+  tier2_mcp:
+    - {name: "korotovsky/slack-mcp-server", url: "https://github.com/korotovsky/slack-mcp-server", license: MIT, notes: "1.9k stars; supports OAuth or browser-session tokens (xoxc/xoxd, stealth mode = ToS grey)."}
+  os_native:
+    - {kind: url_scheme, example: "slack://channel?team=<T123>&id=<C123>"}
+  recommended: "Official Web API with a user OAuth token; it's complete and free of risk."
+
+- app: iMessage / Messages
+  category: messaging
+  platforms: [macos]
+  tier1:
+    - {name: "imsg", url: "https://github.com/openclaw/imsg", kind: cli, lang: Swift, license: MIT, stars: 1400, last_activity: "2026-11-30", auth: none, risk: low, verified: true, notes: "CLI for Messages.app send/receive (formerly steipete/imsg). Needs Full Disk Access + Automation permission."}
+    - {name: "imessage-exporter", url: "https://github.com/ReagentX/imessage-exporter", kind: cli, lang: Rust, license: GPL-3.0, stars: 5800, last_activity: "2026-11-15", auth: none, risk: low, verified: true, notes: "Read-only export of chat.db."}
+  tier2_mcp:
+    - {name: "carterlasalle/mac_messages_mcp", url: "https://github.com/carterlasalle/mac_messages_mcp", license: MIT, notes: "345 stars, reads chat.db, sends via AppleScript."}
+  os_native:
+    - {kind: applescript, example: "tell application \"Messages\" to send \"hi\" to participant \"+96899999999\" of (1st account whose service type = iMessage)"}
+    - {kind: url_scheme, example: "sms:+96899999999&body=hello  /  imessage://+96899999999"}
+  recommended: "imsg CLI (or AppleScript send + sqlite read of ~/Library/Messages/chat.db); local, official-ish, no ban risk."
+
+- app: Microsoft Teams
+  category: messaging
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Microsoft Graph (msgraph-sdk-python)", url: "https://github.com/microsoftgraph/msgraph-sdk-python", kind: official, lang: Python, license: MIT, stars: 640, last_activity: "2026-12-03", auth: oauth, risk: low, verified: true, notes: "Chats/channels/meetings. Personal (consumer) Teams has limited Graph coverage; work/school accounts best."}
+  tier2_mcp:
+    - {name: "InditexTech/mcp-teams-server", url: "https://github.com/InditexTech/mcp-teams-server", license: Apache-2.0, notes: "470 stars, active."}
+    - {name: "floriscornel/teams-mcp", url: "https://github.com/floriscornel/teams-mcp", license: MIT, notes: "Graph-based messaging + search."}
+    - {name: "Softeria/ms-365-mcp-server", url: "https://github.com/Softeria/ms-365-mcp-server", license: MIT, notes: "Covers Teams + Outlook + OneDrive + To Do in one server."}
+  os_native:
+    - {kind: url_scheme, example: "msteams:/l/chat/0/0?users=someone@contoso.com&message=hi"}
+  recommended: "Softeria ms-365-mcp-server (one Graph login covers Teams, Outlook, OneDrive, To Do, OneNote)."
+
+- app: Zoom
+  category: meetings
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Zoom REST API", url: "https://developers.zoom.us/docs/api/", kind: official, lang: REST, license: proprietary, stars: null, last_activity: null, auth: oauth, risk: low, verified: false, notes: "Create/list meetings, recordings. Server-to-server OAuth app needed."}
+  tier2_mcp: []
+  os_native:
+    - {kind: url_scheme, example: "zoommtg://zoom.us/join?confno=<id>&pwd=<pass>"}
+  recommended: "zoommtg:// deep link to join (covers 90% of personal use); REST API only for scheduling. No mature MCP found."
+
+# ---------------- social ----------------
+- app: Instagram
+  category: social
+  platforms: [windows, macos]
+  tier1:
+    - {name: "instaloader", url: "https://github.com/instaloader/instaloader", kind: unofficial, lang: Python, license: MIT, stars: 14000, last_activity: "2026-12-01", auth: cookie, risk: medium, verified: true, notes: "Read/download only. Rate limits and temporary blocks are common when logged in."}
+    - {name: "instagrapi", url: "https://github.com/subzeroid/instagrapi", kind: unofficial, lang: Python, license: "NOASSERTION (custom)", stars: 7200, last_activity: "2026-12-01", auth: cookie, risk: high, verified: true, notes: "Private mobile API: DMs, posting, likes. Strong ban/challenge risk; persist session settings, never re-login repeatedly."}
+    - {name: "Instagram Graph API", url: "https://developers.facebook.com/docs/instagram-platform", kind: official, lang: REST, license: proprietary, stars: null, last_activity: null, auth: oauth, risk: low, verified: false, notes: "Business/Creator accounts only; publish + insights, no personal DMs."}
+  tier2_mcp:
+    - {name: "trypeggy/instagram_dm_mcp", url: "https://github.com/trypeggy/instagram_dm_mcp", license: MIT, notes: "instagrapi-based DM server; last push 2025-08; same ban risk."}
+  os_native:
+    - {kind: url_scheme, example: "https://instagram.com/<user>  (desktop is a PWA/web; use CDP on the logged-in browser)"}
+  recommended: "Read: instaloader. Write/DM: browser via CDP (Tier 3) on the owner's real session; instagrapi only with explicit opt-in."
+
+- app: X / Twitter
+  category: social
+  platforms: [windows, macos]
+  tier1:
+    - {name: "tweepy (official API v2)", url: "https://github.com/tweepy/tweepy", kind: official, lang: Python, license: MIT, stars: 11200, last_activity: "2026-07-02", auth: oauth, risk: low, verified: true, notes: "Free tier is write-mostly; reading needs a paid tier."}
+    - {name: "twikit", url: "https://github.com/d60/twikit", kind: unofficial, lang: Python, license: MIT, stars: 4800, last_activity: "2026-03-10", auth: cookie, risk: high, verified: true, notes: "Internal web GraphQL API with login cookies; free read+write; ToS violation, suspensions reported."}
+  tier2_mcp:
+    - {name: "EnesCinr/twitter-mcp", url: "https://github.com/EnesCinr/twitter-mcp", license: MIT, notes: "Official API keys; post + search."}
+  os_native:
+    - {kind: url_scheme, example: "https://x.com/intent/post?text=hello  (opens composer, user confirms)"}
+  recommended: "Intent URL for posting (no keys, no risk); tweepy if owner has API keys; twikit only for read with a spare account."
+
+- app: LinkedIn
+  category: social
+  platforms: [windows, macos]
+  tier1:
+    - {name: "linkedin-api (tomquirk)", url: "https://pypi.org/project/linkedin-api/", kind: unofficial, lang: Python, license: MIT, stars: null, last_activity: "PyPI 2.3.1; GitHub repo tomquirk/linkedin-api now 404", auth: cookie, risk: high, verified: true, notes: "Voyager internal API. Source repo removed from GitHub; LinkedIn actively restricts accounts that scrape."}
+    - {name: "LinkedIn official API", url: "https://learn.microsoft.com/linkedin/", kind: official, lang: REST, license: proprietary, stars: null, last_activity: null, auth: oauth, risk: low, verified: false, notes: "Share posts on own profile (w_member_social); almost nothing else for individuals."}
+  tier2_mcp:
+    - {name: "stickerdaniel/linkedin-mcp-server", url: "https://github.com/stickerdaniel/linkedin-mcp-server", license: Apache-2.0, notes: "4.4k stars, very active; browser-session scraping (profiles, jobs, companies). ToS risk."}
+  os_native:
+    - {kind: url_scheme, example: "https://www.linkedin.com/feed/?shareActive=true&text=hello"}
+  recommended: "Browser via CDP on owner's session (Tier 3) for actions; linkedin-mcp-server for read-only lookups, rate-limited."
+
+- app: Reddit
+  category: social
+  platforms: [windows, macos]
+  tier1:
+    - {name: "PRAW", url: "https://github.com/praw-dev/praw", kind: official, lang: Python, license: BSD-2-Clause, stars: 4300, last_activity: "2026-12-01", auth: oauth, risk: low, verified: true, notes: "Official API wrapper; free for personal script apps (rate limited)."}
+  tier2_mcp:
+    - {name: "Hawstein/mcp-server-reddit", url: "https://github.com/Hawstein/mcp-server-reddit", license: MIT, notes: "Read-only browse."}
+  os_native:
+    - {kind: url_scheme, example: "https://www.reddit.com/r/<sub>/.json  (public JSON, no auth, read-only)"}
+  recommended: "PRAW with a personal script app; append .json for quick read-only lookups."
+
+- app: TikTok
+  category: social
+  platforms: [windows, macos]
+  tier1:
+    - {name: "TikTok-Api", url: "https://github.com/davidteather/TikTok-Api", kind: unofficial, lang: Python, license: MIT, stars: 6800, last_activity: "2026-11-28", auth: cookie, risk: medium, verified: true, notes: "Read-only scraping via Playwright and ms_token; breaks often."}
+    - {name: "Douyin_TikTok_Download_API", url: "https://github.com/Evil0ctal/Douyin_TikTok_Download_API", kind: unofficial, lang: Python, license: Apache-2.0, stars: 21700, last_activity: "2026-12-01", auth: none, risk: medium, verified: true, notes: "Self-hosted download/data API; advertises MCP support."}
+    - {name: "TikTok Content Posting API", url: "https://developers.tiktok.com/doc/content-posting-api-get-started", kind: official, lang: REST, license: proprietary, stars: null, last_activity: null, auth: oauth, risk: low, verified: false, notes: "Upload/publish requires app review."}
+  tier2_mcp: []
+  os_native: []
+  recommended: "Read/download via Douyin_TikTok_Download_API; posting via browser (Tier 3)."
+
+# ---------------- media ----------------
+- app: YouTube
+  category: media
+  platforms: [windows, macos]
+  tier1:
+    - {name: "yt-dlp", url: "https://github.com/yt-dlp/yt-dlp", kind: cli, lang: Python, license: Unlicense, stars: 213000, last_activity: "2026-12-03", auth: none, risk: medium, verified: true, notes: "Metadata, subtitles, download. Downloading may breach YouTube ToS; metadata/subs use is low risk."}
+    - {name: "YouTube Data API v3 (google-api-python-client)", url: "https://github.com/googleapis/google-api-python-client", kind: official, lang: Python, license: Apache-2.0, stars: 9000, last_activity: "2026-12-02", auth: oauth, risk: low, verified: true, notes: "Search, playlists, subscriptions; 10k units/day quota."}
+  tier2_mcp:
+    - {name: "anaisbetts/mcp-youtube", url: "https://github.com/anaisbetts/mcp-youtube", license: MIT, notes: "Transcripts via yt-dlp."}
+    - {name: "ZubeidHendricks/youtube-mcp-server", url: "https://github.com/ZubeidHendricks/youtube-mcp-server", license: MIT, notes: "Data API based."}
+  os_native:
+    - {kind: url_scheme, example: "https://www.youtube.com/watch?v=<id>&t=90s  |  https://www.youtube.com/results?search_query=<q>"}
+  recommended: "yt-dlp --dump-json / --write-auto-subs for read; URL to play; Data API for playlist edits."
+
+- app: YouTube Music
+  category: media
+  platforms: [windows, macos]
+  tier1:
+    - {name: "ytmusicapi", url: "https://github.com/sigma67/ytmusicapi", kind: unofficial, lang: Python, license: MIT, stars: 3200, last_activity: "2026-12-01", auth: cookie, risk: medium, verified: true, notes: "Library, playlists, search via browser headers or OAuth. Widely used, rare bans."}
+  tier2_mcp: []
+  os_native:
+    - {kind: url_scheme, example: "https://music.youtube.com/watch?v=<id>"}
+  recommended: "ytmusicapi for library/playlist work; URL to play."
+
+- app: Spotify
+  category: media
+  platforms: [windows, macos]
+  tier1:
+    - {name: "spotipy (official Web API)", url: "https://github.com/spotipy-dev/spotipy", kind: official, lang: Python, license: MIT, stars: 5500, last_activity: "2026-06-29", auth: oauth, risk: low, verified: true, notes: "Playback control needs Premium; developer apps in dev mode are capped to allow-listed users."}
+    - {name: "spotify_player", url: "https://github.com/aome510/spotify-player", kind: cli, lang: Rust, license: MIT, stars: 7300, last_activity: "2026-11-17", auth: oauth, risk: low, verified: true, notes: "Terminal player with CLI commands (playback, search)."}
+    - {name: "spotifyd", url: "https://github.com/Spotifyd/spotifyd", kind: unofficial, lang: Rust, license: GPL-3.0, stars: 10900, last_activity: "2026-05-28", auth: oauth, risk: low, verified: true, notes: "Headless Connect device."}
+  tier2_mcp:
+    - {name: "marcelmarais/spotify-mcp-server", url: "https://github.com/marcelmarais/spotify-mcp-server", license: MIT, notes: "Active (2026-11)."}
+    - {name: "varunneal/spotify-mcp", url: "https://github.com/varunneal/spotify-mcp", license: MIT, notes: "615 stars."}
+  os_native:
+    - {kind: url_scheme, example: "spotify:track:<id>  |  spotify:search:<query>"}
+    - {kind: applescript, example: "tell application \"Spotify\" to play track \"spotify:track:<id>\"  (also playpause, next track, sound volume)"}
+    - {kind: cli, example: "Windows: media keys via SendInput (VK_MEDIA_PLAY_PAUSE) for play/pause/next without any API"}
+  recommended: "Web API via spotipy (Premium) for search+play; fall back to spotify: URI + media keys / AppleScript, which need no login."
+
+- app: Apple Music
+  category: media
+  platforms: [macos, windows]
+  tier1:
+    - {name: "Apple MusicKit / Apple Music API", url: "https://developer.apple.com/documentation/applemusicapi", kind: official, lang: REST, license: proprietary, stars: null, last_activity: null, auth: token, risk: low, verified: false, notes: "Needs Apple Developer membership (developer token + music user token)."}
+  tier2_mcp:
+    - {name: "epheterson/applemusic-mcp", url: "https://github.com/epheterson/applemusic-mcp", license: MIT, notes: "Playlists, library, catalog, playback, Up Next; macOS/Windows/Linux."}
+  os_native:
+    - {kind: applescript, example: "tell application \"Music\" to play (first track of playlist \"Library\" whose name contains \"Hello\")"}
+    - {kind: url_scheme, example: "music://music.apple.com/album/<id>"}
+  recommended: "macOS: AppleScript on Music.app (complete dictionary, no keys). Windows: applemusic-mcp or media keys."
+
+- app: Netflix
+  category: media
+  platforms: [windows, macos]
+  tier1: []
+  tier2_mcp: []
+  os_native:
+    - {kind: url_scheme, example: "https://www.netflix.com/watch/<titleId>  |  https://www.netflix.com/search?q=<q>"}
+  recommended: "No API exists (public API closed 2014). Open the watch/search URL, then Tier 3 for playback controls."
+
+- app: Kindle
+  category: reading
+  platforms: [windows, macos]
+  tier1:
+    - {name: "kindle-api", url: "https://github.com/Xetera/kindle-api", kind: unofficial, lang: TypeScript, license: MIT, stars: 230, last_activity: "2024-02-24", auth: cookie, risk: medium, verified: true, notes: "Unofficial Kindle library API; stale (2024)."}
+  tier2_mcp: []
+  os_native:
+    - {kind: cli, example: "Read highlights from read.amazon.com/notebook via CDP, or 'My Clippings.txt' on a USB Kindle"}
+    - {kind: url_scheme, example: "kindle://book?action=open&asin=<ASIN>  (unverified)"}
+  recommended: "Highlights via read.amazon.com/notebook in the logged-in browser (CDP read); nothing better is maintained."
+
+# ---------------- email / calendar / productivity ----------------
+- app: Gmail
+  category: email
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Gmail API (google-api-python-client)", url: "https://github.com/googleapis/google-api-python-client", kind: official, lang: Python, license: Apache-2.0, stars: 9000, last_activity: "2026-12-02", auth: oauth, risk: low, verified: true}
+  tier2_mcp:
+    - {name: "taylorwilsdon/google_workspace_mcp", url: "https://github.com/taylorwilsdon/google_workspace_mcp", license: MIT, notes: "3.6k stars, very active: Gmail, Calendar, Drive, Docs, Sheets, Tasks in one server."}
+    - {name: "GongRzhe/Gmail-MCP-Server", url: "https://github.com/GongRzhe/Gmail-MCP-Server", license: MIT, notes: "Archived; do not adopt."}
+  os_native:
+    - {kind: url_scheme, example: "mailto:a@b.com?subject=Hi&body=Text  |  https://mail.google.com/mail/?view=cm&to=a@b.com&su=Hi"}
+  recommended: "google_workspace_mcp (one OAuth for all Google apps)."
+
+- app: Outlook
+  category: email
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Microsoft Graph", url: "https://github.com/microsoftgraph/msgraph-sdk-python", kind: official, lang: Python, license: MIT, stars: 640, last_activity: "2026-12-03", auth: oauth, risk: low, verified: true, notes: "Works for outlook.com personal accounts."}
+  tier2_mcp:
+    - {name: "Softeria/ms-365-mcp-server", url: "https://github.com/Softeria/ms-365-mcp-server", license: MIT, notes: "1.2k stars, active."}
+  os_native:
+    - {kind: com, example: "Classic Outlook: win32com.client.Dispatch('Outlook.Application').CreateItem(0)  (new Outlook has no COM)"}
+    - {kind: applescript, example: "tell application \"Microsoft Outlook\" to make new outgoing message with properties {subject:\"Hi\"}"}
+    - {kind: url_scheme, example: "ms-outlook://compose?to=a@b.com&subject=Hi  (unverified on Windows)"}
+  recommended: "Graph via ms-365-mcp-server; COM only when classic Outlook is installed and offline work is needed."
+
+- app: Google Calendar
+  category: calendar
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Calendar API (google-api-python-client)", url: "https://github.com/googleapis/google-api-python-client", kind: official, lang: Python, license: Apache-2.0, stars: 9000, last_activity: "2026-12-02", auth: oauth, risk: low, verified: true}
+  tier2_mcp:
+    - {name: "nspady/google-calendar-mcp", url: "https://github.com/nspady/google-calendar-mcp", license: MIT, notes: "1.2k stars, multi-calendar, free/busy."}
+    - {name: "taylorwilsdon/google_workspace_mcp", url: "https://github.com/taylorwilsdon/google_workspace_mcp", license: MIT}
+  os_native:
+    - {kind: url_scheme, example: "https://calendar.google.com/calendar/render?action=TEMPLATE&text=Title&dates=20261204T090000/20261204T100000"}
+    - {kind: applescript, example: "macOS Calendar.app (if Google account added): tell application \"Calendar\" to make new event at calendar \"Work\" ..."}
+  recommended: "Official API via google-calendar-mcp or google_workspace_mcp."
+
+- app: Notion
+  category: notes
+  platforms: [windows, macos]
+  tier1:
+    - {name: "notion-sdk-py (official API)", url: "https://github.com/ramnes/notion-sdk-py", kind: official, lang: Python, license: MIT, stars: 2200, last_activity: "2026-12-03", auth: token, risk: low, verified: true, notes: "Integration token; pages must be shared with the integration."}
+  tier2_mcp:
+    - {name: "makenotion/notion-mcp-server", url: "https://github.com/makenotion/notion-mcp-server", license: MIT, notes: "Official, 4.7k stars. Notion also hosts a remote MCP at mcp.notion.com (unverified)."}
+  os_native:
+    - {kind: url_scheme, example: "notion://www.notion.so/<page-id>"}
+  recommended: "Official notion-mcp-server."
+
+- app: Obsidian
+  category: notes
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Vault = plain Markdown files", url: "https://obsidian.md", kind: official, lang: filesystem, license: n/a, stars: null, last_activity: null, auth: none, risk: low, verified: true, notes: "Read/write .md files directly; Obsidian picks up changes live."}
+    - {name: "Obsidian Local REST API plugin", url: "https://github.com/coddingtonbear/obsidian-local-rest-api", kind: unofficial, lang: TypeScript, license: MIT, stars: 3200, last_activity: "2026-11-27", auth: token, risk: low, verified: true, notes: "HTTPS on localhost:27124; run commands, active file, search."}
+  tier2_mcp:
+    - {name: "MarkusPfundstein/mcp-obsidian", url: "https://github.com/MarkusPfundstein/mcp-obsidian", license: MIT, notes: "4.6k stars; uses Local REST API plugin."}
+  os_native:
+    - {kind: url_scheme, example: "obsidian://open?vault=<v>&file=<path>  |  obsidian://new?vault=<v>&name=<n>&content=<text>"}
+  recommended: "Direct file I/O on the vault (fastest, no plugin); obsidian:// to open; REST plugin only for app commands."
+
+- app: Todoist
+  category: tasks
+  platforms: [windows, macos]
+  tier1:
+    - {name: "todoist-api-python", url: "https://github.com/todoist/todoist-api-python", kind: official, lang: Python, license: MIT, stars: 260, last_activity: "2026-11-30", auth: token, risk: low, verified: true}
+  tier2_mcp:
+    - {name: "todoist/todoist-mcp (formerly Doist/todoist-ai)", url: "https://github.com/todoist/todoist-mcp", license: MIT, notes: "Official, active."}
+  os_native:
+    - {kind: url_scheme, example: "todoist://addtask?content=Buy%20milk&date=tomorrow"}
+  recommended: "Official todoist-mcp."
+
+- app: Microsoft To Do
+  category: tasks
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Microsoft Graph To Do API", url: "https://learn.microsoft.com/graph/api/resources/todo-overview", kind: official, lang: REST, license: proprietary, stars: null, last_activity: null, auth: oauth, risk: low, verified: false}
+  tier2_mcp:
+    - {name: "Softeria/ms-365-mcp-server", url: "https://github.com/Softeria/ms-365-mcp-server", license: MIT, notes: "Includes To Do tasks."}
+  os_native:
+    - {kind: url_scheme, example: "ms-todo://  (opens app only; no documented add-task params - unverified)"}
+  recommended: "Graph via ms-365-mcp-server."
+
+- app: OneNote
+  category: notes
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Microsoft Graph OneNote API", url: "https://learn.microsoft.com/graph/onenote-concept-overview", kind: official, lang: REST, license: proprietary, stars: null, last_activity: null, auth: oauth, risk: low, verified: false, notes: "Create pages as HTML."}
+  tier2_mcp:
+    - {name: "danosb/onenote-mcp", url: "https://github.com/danosb/onenote-mcp", license: none, notes: "137 stars, last push 2025-04."}
+    - {name: "Softeria/ms-365-mcp-server", url: "https://github.com/Softeria/ms-365-mcp-server", license: MIT, notes: "Has OneNote tools."}
+  os_native:
+    - {kind: com, example: "Windows desktop OneNote: win32com Dispatch('OneNote.Application') -> GetHierarchy / UpdatePageContent (XML)"}
+    - {kind: url_scheme, example: "onenote:https://d.docs.live.net/.../Notebook/Section.one#Page"}
+  recommended: "Graph (ms-365-mcp-server); COM on Windows for offline notebooks."
+
+- app: Microsoft Word / Excel / PowerPoint
+  category: office
+  platforms: [windows, macos]
+  tier1:
+    - {name: "pywin32 (COM)", url: "https://github.com/mhammond/pywin32", kind: official, lang: Python, license: "PSF-style (no SPDX)", stars: 5600, last_activity: "2026-12-01", auth: none, risk: low, verified: true, notes: "Full object model of the running app: Word.Application, Excel.Application, PowerPoint.Application."}
+    - {name: "xlwings", url: "https://github.com/xlwings/xlwings", kind: unofficial, lang: Python, license: "BSD core (NOASSERTION)", stars: 3400, last_activity: "2026-12-02", auth: none, risk: low, verified: true, notes: "Live Excel on Windows (COM) AND macOS (AppleScript) with one API."}
+    - {name: "python-docx", url: "https://github.com/python-openxml/python-docx", kind: unofficial, lang: Python, license: MIT, stars: 5800, last_activity: "2026-08-01", auth: none, risk: low, verified: true, notes: "File-level editing without the app (also python-pptx, openpyxl)."}
+  tier2_mcp:
+    - {name: "haris-musa/excel-mcp-server", url: "https://github.com/haris-musa/excel-mcp-server", license: MIT, notes: "4.4k stars, file-based (openpyxl), no Excel needed."}
+    - {name: "GongRzhe/Office-Word-MCP-Server", url: "https://github.com/GongRzhe/Office-Word-MCP-Server", license: MIT, notes: "Archived 2025-12; usable but frozen."}
+  os_native:
+    - {kind: com, example: "win32com.client.Dispatch('Excel.Application').ActiveWorkbook.ActiveSheet.Range('A1').Value = 42"}
+    - {kind: applescript, example: "tell application \"Microsoft Excel\" to set value of cell \"A1\" of active sheet to 42"}
+    - {kind: url_scheme, example: "ms-word:ofe|u|https://.../doc.docx  (ms-excel:, ms-powerpoint: likewise)"}
+  recommended: "Live document open -> COM (Windows) / xlwings or AppleScript (macOS). Closed file -> python-docx/openpyxl. Highest-yield desktop route in the catalog."
+
+# ---------------- browser / system / dev ----------------
+- app: Chrome / Edge
+  category: browser
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Chrome DevTools Protocol via Playwright", url: "https://github.com/microsoft/playwright", kind: official, lang: TypeScript/Python, license: Apache-2.0, stars: 102000, last_activity: "2026-12-03", auth: none, risk: low, verified: true, notes: "connect_over_cdp to the user's browser started with --remote-debugging-port to reuse logged-in sessions."}
+  tier2_mcp:
+    - {name: "ChromeDevTools/chrome-devtools-mcp", url: "https://github.com/ChromeDevTools/chrome-devtools-mcp", license: Apache-2.0, notes: "Official Google, 60k stars."}
+    - {name: "microsoft/playwright-mcp", url: "https://github.com/microsoft/playwright-mcp", license: Apache-2.0, notes: "40k stars; accessibility-snapshot based."}
+  os_native:
+    - {kind: cli, example: "chrome.exe --remote-debugging-port=9222 --user-data-dir=<profile>  (Chrome 136+ blocks CDP on the default profile; use a dedicated profile)"}
+  recommended: "CDP is the universal Tier 1 for every web-only app below (Amazon, Talabat, Careem, LinkedIn, Netflix). Keep one dedicated, logged-in Merope profile."
+
+- app: File Explorer / Finder
+  category: system
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Filesystem calls (Python pathlib/shutil)", url: "https://docs.python.org/3/library/pathlib.html", kind: official, lang: Python, license: PSF, stars: null, last_activity: null, auth: none, risk: low, verified: true}
+  tier2_mcp:
+    - {name: "modelcontextprotocol/servers filesystem", url: "https://github.com/modelcontextprotocol/servers", license: "MIT/Apache (NOASSERTION at repo level)", notes: "Reference filesystem server with allowed roots."}
+  os_native:
+    - {kind: com, example: "Shell.Application: Dispatch('Shell.Application').Windows() lists open Explorer windows and their paths; explorer.exe /select,<path>"}
+    - {kind: applescript, example: "tell application \"Finder\" to reveal POSIX file \"/Users/me/x.pdf\"; get selection"}
+    - {kind: cli, example: "macOS: open -R <path>; mdfind 'kMDItemDisplayName == x*'. Windows: start \"\" <path>"}
+  recommended: "Direct filesystem calls; Shell.Application/Finder AppleScript only to read the user's current selection or window."
+
+- app: Windows desktop (generic)
+  category: system
+  platforms: [windows]
+  tier1:
+    - {name: "pywinauto", url: "https://github.com/pywinauto/pywinauto", kind: unofficial, lang: Python, license: BSD-3-Clause, stars: 6500, last_activity: "2026-11-08", auth: none, risk: low, verified: true, notes: "UIA tree driver (this is Tier 3 plumbing, listed for completeness)."}
+  tier2_mcp:
+    - {name: "CursorTouch/Windows-MCP", url: "https://github.com/CursorTouch/Windows-MCP", license: MIT, notes: "12k stars; UIA + PowerShell + app launch."}
+    - {name: "mediar-ai/terminator", url: "https://github.com/mediar-ai/terminator", license: MIT, notes: "Rust UIA automation with MCP."}
+  os_native:
+    - {kind: cli, example: "powershell Start-Process 'ms-settings:display'  (ms-settings: URIs open every Settings page)"}
+  recommended: "Use as a reference for Merope's own Tier 3, not as a dependency."
+
+- app: macOS desktop (generic)
+  category: system
+  platforms: [macos]
+  tier1:
+    - {name: "osascript / JXA", url: "https://developer.apple.com/library/archive/documentation/AppleScript/Conceptual/AppleScriptLangGuide/", kind: official, lang: AppleScript/JavaScript, license: n/a, stars: null, last_activity: null, auth: none, risk: low, verified: true, notes: "sdef /Applications/X.app dumps any app's scripting dictionary - use it to auto-discover routes."}
+  tier2_mcp:
+    - {name: "joshrutkowski/applescript-mcp", url: "https://github.com/joshrutkowski/applescript-mcp", license: MIT, notes: "Active."}
+    - {name: "steipete/macos-automator-mcp", url: "https://github.com/steipete/macos-automator-mcp", license: MIT, notes: "880 stars; archived 2026, but its script library is a good recipe source."}
+  os_native:
+    - {kind: cli, example: "sdef /System/Applications/Music.app | grep -i '<command'"}
+  recommended: "Run sdef on every scriptable app at install time and cache the verbs - cheapest Tier 1 discovery on macOS."
+
+- app: VS Code
+  category: dev
+  platforms: [windows, macos]
+  tier1:
+    - {name: "code CLI", url: "https://code.visualstudio.com/docs/editor/command-line", kind: cli, lang: n/a, license: MIT, stars: 196000, last_activity: "2026-12-03", auth: none, risk: low, verified: true, notes: "code -g file:line, --diff, --install-extension, -r (reuse window)."}
+  tier2_mcp:
+    - {name: "juehang/vscode-mcp-server", url: "https://github.com/juehang/vscode-mcp-server", license: MIT, notes: "Extension exposing editor ops over MCP."}
+  os_native:
+    - {kind: url_scheme, example: "vscode://file/C:/path/to/file.py:10:5"}
+  recommended: "code CLI + vscode:// URL."
+
+- app: GitHub
+  category: dev
+  platforms: [windows, macos]
+  tier1:
+    - {name: "gh CLI", url: "https://github.com/cli/cli", kind: cli, lang: Go, license: MIT, stars: 47500, last_activity: "2026-12-03", auth: oauth, risk: low, verified: true}
+  tier2_mcp:
+    - {name: "github/github-mcp-server", url: "https://github.com/github/github-mcp-server", license: MIT, notes: "Official, 35k stars."}
+  os_native:
+    - {kind: url_scheme, example: "x-github-client://openRepo/https://github.com/<o>/<r>  (GitHub Desktop)"}
+  recommended: "gh CLI (already authenticated on this machine)."
+
+- app: Claude Desktop / ChatGPT Desktop
+  category: ai
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Claude Code CLI", url: "https://github.com/anthropics/claude-code", kind: cli, lang: TypeScript, license: proprietary, stars: 158000, last_activity: "2026-12-03", auth: oauth, risk: low, verified: true, notes: "claude -p '<prompt>' for headless runs."}
+    - {name: "OpenAI Codex CLI", url: "https://github.com/openai/codex", kind: cli, lang: Rust, license: Apache-2.0, stars: 137000, last_activity: "2026-12-03", auth: oauth, risk: low, verified: true}
+    - {name: "acheong08/ChatGPT (reverse-engineered)", url: "https://github.com/acheong08/ChatGPT", kind: unofficial, lang: Python, license: GPL-2.0, stars: 28000, last_activity: "2023-08-02 (archived)", auth: cookie, risk: high, verified: true, notes: "Dead; listed only so nobody tries it."}
+  tier2_mcp: []
+  os_native:
+    - {kind: url_scheme, example: "claude://  and  chatgpt://  open the desktop apps (unverified params)"}
+  recommended: "Do not drive the chat UIs; call the vendor API or CLI directly."
+
+# ---------------- files / cloud ----------------
+- app: Google Drive
+  category: files
+  platforms: [windows, macos]
+  tier1:
+    - {name: "rclone", url: "https://github.com/rclone/rclone", kind: cli, lang: Go, license: MIT, stars: 61500, last_activity: "2026-12-03", auth: oauth, risk: low, verified: true, notes: "One CLI for Drive, Dropbox, OneDrive, iCloud(limited), S3... copy/sync/mount/lsjson."}
+    - {name: "Drive API", url: "https://github.com/googleapis/google-api-python-client", kind: official, lang: Python, license: Apache-2.0, stars: 9000, last_activity: "2026-12-02", auth: oauth, risk: low, verified: true}
+  tier2_mcp:
+    - {name: "taylorwilsdon/google_workspace_mcp", url: "https://github.com/taylorwilsdon/google_workspace_mcp", license: MIT}
+  os_native:
+    - {kind: cli, example: "Drive for Desktop mounts G:\\My Drive (Windows) or ~/Library/CloudStorage/GoogleDrive-* (macOS): plain file I/O"}
+  recommended: "If Drive for Desktop is installed, plain file I/O on the mount; else rclone."
+
+- app: Dropbox
+  category: files
+  platforms: [windows, macos]
+  tier1:
+    - {name: "dropbox-sdk-python", url: "https://github.com/dropbox/dropbox-sdk-python", kind: official, lang: Python, license: MIT, stars: 990, last_activity: "2026-12-02", auth: oauth, risk: low, verified: true}
+    - {name: "rclone", url: "https://github.com/rclone/rclone", kind: cli, lang: Go, license: MIT, stars: 61500, last_activity: "2026-12-03", auth: oauth, risk: low, verified: true}
+  tier2_mcp:
+    - {name: "amgadabdelhafez/dbx-mcp-server", url: "https://github.com/amgadabdelhafez/dbx-mcp-server", license: MIT, notes: "Small (30 stars), last push 2025-07."}
+  os_native:
+    - {kind: cli, example: "Synced folder ~/Dropbox: plain file I/O"}
+  recommended: "Synced folder file I/O; SDK for share links."
+
+- app: OneDrive
+  category: files
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Microsoft Graph Drive API", url: "https://github.com/microsoftgraph/msgraph-sdk-python", kind: official, lang: Python, license: MIT, stars: 640, last_activity: "2026-12-03", auth: oauth, risk: low, verified: true}
+    - {name: "rclone", url: "https://github.com/rclone/rclone", kind: cli, lang: Go, license: MIT, stars: 61500, last_activity: "2026-12-03", auth: oauth, risk: low, verified: true}
+  tier2_mcp:
+    - {name: "Softeria/ms-365-mcp-server", url: "https://github.com/Softeria/ms-365-mcp-server", license: MIT}
+  os_native:
+    - {kind: cli, example: "%OneDrive% env var points at the synced folder on Windows: plain file I/O"}
+  recommended: "Synced folder file I/O; Graph for share links."
+
+- app: Zotero
+  category: research
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Zotero local API + pyzotero", url: "https://github.com/urschrei/pyzotero", kind: official, lang: Python, license: "BlueOak (NOASSERTION)", stars: 1400, last_activity: "2026-12-02", auth: none, risk: low, verified: true, notes: "Zotero 7 serves a read-only local API at http://localhost:23119/api/ (enable in settings); web API with key for writes."}
+  tier2_mcp:
+    - {name: "54yyyu/zotero-mcp", url: "https://github.com/54yyyu/zotero-mcp", license: MIT, notes: "6.2k stars, in official MCP registry; local or web API, semantic search."}
+  os_native:
+    - {kind: url_scheme, example: "zotero://select/library/items/<KEY>  |  zotero://open-pdf/library/items/<KEY>?page=3"}
+  recommended: "zotero-mcp in local mode (no key, instant, matches ALCAPA review workflow)."
+
+- app: Anki
+  category: study
+  platforms: [windows, macos]
+  tier1:
+    - {name: "AnkiConnect", url: "https://github.com/FooSoft/anki-connect", kind: unofficial, lang: Python, license: "GPL-3.0 (NOASSERTION)", stars: 2100, last_activity: "2026-12-01", auth: none, risk: low, verified: true, notes: "Add-on 2055492159; JSON-RPC on localhost:8765. Add notes, find cards, sync, gui actions."}
+  tier2_mcp:
+    - {name: "ankimcp/anki-mcp-server", url: "https://github.com/ankimcp/anki-mcp-server", license: MIT, notes: "590 stars, in official registry, active."}
+    - {name: "nailuoGG/anki-mcp-server", url: "https://github.com/nailuoGG/anki-mcp-server", license: none, notes: "Active alternative."}
+  os_native: []
+  recommended: "AnkiConnect directly (one HTTP POST per action); MCP only if Merope already speaks MCP."
+
+# ---------------- shopping / delivery / transport ----------------
+- app: Amazon
+  category: shopping
+  platforms: [windows, macos]
+  tier1:
+    - {name: "amazon-orders", url: "https://github.com/alexdlaird/amazon-orders", kind: unofficial, lang: Python, license: MIT, stars: 215, last_activity: "2026-12-03", auth: cookie, risk: medium, verified: true, notes: "Scrapes order history (amazon.com only). Read-only."}
+  tier2_mcp:
+    - {name: "Fewsats/amazon-mcp", url: "https://github.com/Fewsats/amazon-mcp", license: none, notes: "Archived; do not adopt."}
+  os_native:
+    - {kind: url_scheme, example: "https://www.amazon.ae/s?k=<query>  (amazon.ae for Oman delivery)"}
+  recommended: "Search URL + CDP in logged-in browser; never auto-checkout without explicit confirmation."
+
+- app: Uber / Careem
+  category: transport
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Uber Riders API", url: "https://developer.uber.com/", kind: official, lang: REST, license: proprietary, stars: null, last_activity: null, auth: oauth, risk: low, verified: false, notes: "Ride requests are restricted to approved partners; effectively unavailable to individuals."}
+  tier2_mcp: []
+  os_native:
+    - {kind: url_scheme, example: "https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[latitude]=23.58&dropoff[longitude]=58.38"}
+    - {kind: url_scheme, example: "Careem: no public API or documented web deep link found (unverified); phone-only app."}
+  recommended: "Uber universal link prefilled, user confirms on phone/web. Careem: hand off to phone; no desktop route."
+
+- app: Talabat
+  category: delivery
+  platforms: [windows, macos]
+  tier1: []
+  tier2_mcp: []
+  os_native:
+    - {kind: url_scheme, example: "https://www.talabat.com/oman/restaurants  (web ordering; GitHub 'Talabat' repos are clones, not APIs)"}
+  recommended: "No API or unofficial client exists; CDP on the logged-in talabat.com session, confirm before ordering."
+
+# ---------------- gaming ----------------
+- app: Steam
+  category: gaming
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Steam Web API", url: "https://steamcommunity.com/dev", kind: official, lang: REST, license: proprietary, stars: null, last_activity: null, auth: token, risk: low, verified: false, notes: "Owned games, playtime, friends (API key)."}
+    - {name: "ValvePython/steam", url: "https://github.com/ValvePython/steam", kind: unofficial, lang: Python, license: MIT, stars: 1300, last_activity: "2026-06-23", auth: token, risk: medium, verified: true, notes: "Steam client protocol (CM) + web API helpers."}
+  tier2_mcp:
+    - {name: "dsp/mcp-server-steam", url: "https://github.com/dsp/mcp-server-steam", license: MIT, notes: "Small (28 stars) but active."}
+  os_native:
+    - {kind: url_scheme, example: "steam://rungameid/<appid>  |  steam://install/<appid>  |  steam://open/downloads"}
+  recommended: "steam:// URLs for launch/install (no auth); Web API for library queries."
+
+- app: PlayStation / PS5
+  category: gaming
+  platforms: [windows, macos]
+  tier1:
+    - {name: "PSNAWP", url: "https://github.com/isFakeAccount/psnawp", kind: unofficial, lang: Python, license: MIT, stars: 200, last_activity: "2026-10-25", auth: token, risk: medium, verified: true, notes: "PSN account data via npsso cookie token: trophies, friends, presence, messaging groups."}
+    - {name: "psn-api", url: "https://github.com/achievements-app/psn-api", kind: unofficial, lang: TypeScript, license: MIT, stars: 440, last_activity: "2026-08-15", auth: token, risk: medium, verified: true}
+    - {name: "ps5-mqtt", url: "https://github.com/FunkeyFlo/ps5-mqtt", kind: unofficial, lang: TypeScript, license: MIT, stars: 600, last_activity: "2026-11-27", auth: token, risk: low, verified: true, notes: "LAN wake/standby/start-title over DDP via playactor; Home Assistant add-on."}
+    - {name: "chiaki-ng", url: "https://github.com/chiaki-ng/chiaki-ng", kind: unofficial, lang: C, license: AGPL-3.0, stars: 3400, last_activity: "2026-11-14", auth: token, risk: low, verified: true, notes: "Remote Play client (stream + input); CLI wakeup subcommand."}
+  tier2_mcp: []
+  os_native: []
+  recommended: "ps5-mqtt/playactor for power + launch on LAN; PSNAWP for account data. (See also PS5 AirPlay project.)"
+
+# ---------------- smart home ----------------
+- app: Home Assistant
+  category: smart_home
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Home Assistant REST/WebSocket API", url: "https://github.com/home-assistant/core", kind: official, lang: REST, license: Apache-2.0, stars: 92700, last_activity: "2026-12-03", auth: token, risk: low, verified: true, notes: "Long-lived access token; POST /api/services/<domain>/<service>."}
+    - {name: "home-assistant-cli (hass-cli)", url: "https://github.com/home-assistant-ecosystem/home-assistant-cli", kind: cli, lang: Python, license: Apache-2.0, stars: 600, last_activity: "2026-11-17", auth: token, risk: low, verified: true}
+  tier2_mcp:
+    - {name: "homeassistant-ai/ha-mcp", url: "https://github.com/homeassistant-ai/ha-mcp", license: MIT, notes: "8.3k stars, very active."}
+    - {name: "Home Assistant built-in 'Model Context Protocol Server' integration", url: "https://www.home-assistant.io/integrations/mcp_server/", license: Apache-2.0, notes: "Official, ships with HA core (unverified version details)."}
+  os_native: []
+  recommended: "HA's official MCP server integration or ha-mcp; it also fronts Hue, PS5 (ps5-mqtt) and other devices, so it's a multiplier."
+
+- app: Philips Hue
+  category: smart_home
+  platforms: [windows, macos]
+  tier1:
+    - {name: "Hue CLIP API v2 (local bridge)", url: "https://developers.meethue.com/develop/hue-api-v2/", kind: official, lang: REST, license: proprietary, stars: null, last_activity: null, auth: token, risk: low, verified: false, notes: "Press link button once to get an app key; HTTPS on LAN."}
+    - {name: "openhue-cli", url: "https://github.com/openhue/openhue-cli", kind: cli, lang: Go, license: Apache-2.0, stars: 160, last_activity: "2026-12-01", auth: token, risk: low, verified: true}
+    - {name: "phue", url: "https://github.com/studioimaginaire/phue", kind: unofficial, lang: Python, license: "MIT (NOASSERTION)", stars: 1600, last_activity: "2026-09-22", auth: token, risk: low, verified: true, notes: "v1 API only."}
+  tier2_mcp:
+    - {name: "ThomasRohde/hue-mcp", url: "https://github.com/ThomasRohde/hue-mcp", license: MIT, notes: "Small (33 stars)."}
+  os_native: []
+  recommended: "Via Home Assistant if present; else openhue-cli / CLIP v2 directly."

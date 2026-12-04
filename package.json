@@ -1,0 +1,12 @@
+{
+  "name": "merope-workspace",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "shell:dev": "pnpm --filter @merope/shell tauri dev",
+    "shell:build": "pnpm --filter @merope/shell tauri build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test"
+  }
+}

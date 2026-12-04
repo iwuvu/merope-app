@@ -1,0 +1,100 @@
+{
+  "hotkey": "right ctrl",
+  "clear_key": "esc",
+  "provider": "Claude subscription (Claude Code)",
+  "providers": {
+    "Local (Ollama)": {
+      "model": "qwen3-vl:8b-instruct",
+      "base_url": "http://localhost:11434/v1"
+    },
+    "Claude subscription (Claude Code)": {
+      "model": "sonnet",
+      "effort": "low"
+    }
+  },
+  "stt": {
+    "model": "large-v3-turbo",
+    "device": "auto",
+    "language": null
+  },
+  "tts": {
+    "engine": "auto",
+    "kokoro_voice": "af_heart",
+    "rate": 185
+  },
+  "capture": {
+    "max_width": 1280,
+    "jpeg_quality": 80
+  },
+  "overlay": {
+    "color": "#FFC95C",
+    "clear_after_s": 12
+  },
+  "vision": {
+    "mode": "full",
+    "width_pixels": 1280,
+    "width_grid": 1280,
+    "snap_to_controls": true
+  },
+  "dictation": {
+    "cleanup": true,
+    "words": [],
+    "consented": false
+  },
+  "jobs": {
+    "connections": [
+      {
+        "name": "browser",
+        "enabled": true,
+        "type": "stdio",
+        "command": "cmd",
+        "args": [
+          "/c",
+          "npx",
+          "-y",
+          "@playwright/mcp@latest"
+        ],
+        "env": {},
+        "note": "Playwright browser control (downloads the package on first use)"
+      }
+    ],
+    "max_parallel": 2
+  },
+  "hotkeys": {
+    "push_to_talk": "right ctrl",
+    "stop": "esc"
+  },
+  "onboarding_done": false,
+  "ptt_hold_delay_s": 0.2,
+  "memory": {
+    "auto_learn": true,
+    "learn_sensitive": false
+  },
+  "companions": {
+    "active": "merope"
+  },
+  "wake": {
+    "enabled": false,
+    "secret_enabled": false,
+    "secret_word": "pineapple",
+    "mic_mode": "push"
+  },
+  "soul": {
+    "enabled": true,
+    "daily_budget": 6,
+    "crosstalk": "often"
+  },
+  "routines": [],
+  "update": {
+    "enabled": true,
+    "check_minutes": 30,
+    "repo": "iwuvu/Merope",
+    "branch": "main"
+  },
+  "telegram": {
+    "enabled": false,
+    "bots": [],
+    "owner": null,
+    "notify": true
+  }
+}

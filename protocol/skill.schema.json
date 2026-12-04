@@ -1,0 +1,664 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://merope.local/protocol/skill.schema.json",
+  "title": "Merope executable skill (*.skill.yaml)",
+  "description": "Declarative, tiered skill. Routes are tried in order (lowest tier first); the first route whose preconditions pass runs. See CLAUDE.md §0.3-0.7 and ADR-001.",
+  "x-schema-version": 1,
+  "type": "object",
+  "required": [
+    "schema_version",
+    "id",
+    "version",
+    "name",
+    "summary",
+    "platforms",
+    "safety",
+    "routes"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9_-]+)+$"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 80
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 240
+    },
+    "platforms": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "windows",
+          "macos",
+          "linux",
+          "any"
+        ]
+      }
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Param"
+      }
+    },
+    "safety": {
+      "type": "object",
+      "required": [
+        "mutating",
+        "external",
+        "destructive"
+      ],
+      "properties": {
+        "mutating": {
+          "type": "boolean"
+        },
+        "external": {
+          "type": "boolean",
+          "description": "Sends something outside the machine (message, email, post, purchase)."
+        },
+        "destructive": {
+          "type": "boolean"
+        },
+        "confirm": {
+          "enum": [
+            "none",
+            "halo_gate"
+          ],
+          "default": "none"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "description": "Template; a repeat with the same key inside the window is refused."
+        },
+        "mutex": {
+          "enum": [
+            "yield",
+            "focus_lock"
+          ],
+          "default": "yield"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "external": {
+                    "const": true
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "destructive": {
+                    "const": true
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "confirm"
+            ],
+            "properties": {
+              "confirm": {
+                "const": "halo_gate"
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "object",
+          "properties": {
+            "win": {
+              "type": "string"
+            },
+            "mac": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "url": {
+          "type": "string"
+        },
+        "window_title_re": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "routes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/Route"
+      }
+    },
+    "promotion": {
+      "type": "object",
+      "properties": {
+        "runs_t34": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "promote_after": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "builtin",
+            "recorded",
+            "synthesized",
+            "written",
+            "promoted"
+          ]
+        },
+        "recorded_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rea": {
+          "type": "object",
+          "properties": {
+            "raw_events": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pruned_steps": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "hotkeys_found": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "recorder": {
+          "type": "object",
+          "properties": {
+            "engine": {
+              "enum": [
+                "merope-motor",
+                "openadapt"
+              ]
+            },
+            "spec": {
+              "type": "string"
+            },
+            "recording": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "palette": {
+      "type": "object",
+      "required": [
+        "verb"
+      ],
+      "properties": {
+        "verb": {
+          "type": "string",
+          "description": "Verb-first label for the Cmd+K palette, e.g. 'Send WhatsApp'."
+        },
+        "shortcut": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Param": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "string",
+            "integer",
+            "number",
+            "boolean",
+            "path",
+            "url"
+          ]
+        },
+        "required": {
+          "type": "boolean",
+          "default": false
+        },
+        "default": {},
+        "secret": {
+          "type": "boolean",
+          "default": false,
+          "description": "Masked in logs, Halo and recordings."
+        },
+        "pii": {
+          "type": "boolean",
+          "default": false
+        },
+        "enum": {
+          "type": "array"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Route": {
+      "type": "object",
+      "required": [
+        "tier",
+        "kind"
+      ],
+      "properties": {
+        "tier": {
+          "enum": [
+            1,
+            2,
+            3,
+            4
+          ]
+        },
+        "kind": {
+          "enum": [
+            "http",
+            "cli",
+            "url_scheme",
+            "mcp",
+            "ax",
+            "dom",
+            "vision"
+          ]
+        },
+        "when": {
+          "$ref": "#/$defs/Condition"
+        },
+        "request": {
+          "type": "object",
+          "required": [
+            "method",
+            "url"
+          ],
+          "properties": {
+            "method": {
+              "enum": [
+                "GET",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE"
+              ]
+            },
+            "url": {
+              "type": "string"
+            },
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "query": {
+              "type": "object"
+            },
+            "body": {},
+            "cookies_ref": {
+              "type": "string",
+              "description": "Name of a cookie jar in the secret store; values never inline."
+            }
+          },
+          "additionalProperties": false
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "url": {
+          "type": "string"
+        },
+        "server": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "args": {
+          "type": "object"
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        },
+        "goal": {
+          "type": "string"
+        },
+        "max_steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "synth_op": {
+          "type": "string",
+          "description": "api-anything / synth engine operation id."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "http"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 1
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "request"
+                ]
+              },
+              {
+                "required": [
+                  "synth_op"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "cli"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 1
+              }
+            },
+            "required": [
+              "argv"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "url_scheme"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 1
+              }
+            },
+            "required": [
+              "url"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "mcp"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 2
+              }
+            },
+            "required": [
+              "server",
+              "tool"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ax",
+                  "dom"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 3
+              }
+            },
+            "required": [
+              "steps"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "vision"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 4
+              }
+            },
+            "required": [
+              "goal"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "Condition": {
+      "type": "object",
+      "description": "Preconditions; all listed must hold.",
+      "properties": {
+        "platform": {
+          "enum": [
+            "windows",
+            "macos",
+            "linux"
+          ]
+        },
+        "app_running": {
+          "type": "boolean"
+        },
+        "mcp_available": {
+          "type": "string"
+        },
+        "env": {
+          "type": "string"
+        },
+        "param_set": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Step": {
+      "type": "object",
+      "description": "One step. 'do' is a single protocol call {method: params}. 'gate' is the O-H-V-A-C pre-check; 'confirm' the post-action check. 'branch' stacks conditional logic.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "do": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1
+        },
+        "gate": {
+          "type": "object",
+          "properties": {
+            "logical": {
+              "type": "object"
+            },
+            "optical": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false
+        },
+        "confirm": {
+          "type": "object",
+          "properties": {
+            "roi_diff": {
+              "type": "object",
+              "properties": {
+                "roi": {},
+                "min_ratio": {
+                  "type": "number"
+                },
+                "after_ms": {
+                  "type": "integer",
+                  "minimum": 150,
+                  "maximum": 400
+                }
+              },
+              "additionalProperties": false
+            },
+            "ax": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false
+        },
+        "branch": {
+          "type": "object",
+          "required": [
+            "if",
+            "then"
+          ],
+          "properties": {
+            "if": {
+              "type": "object"
+            },
+            "then": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Step"
+              }
+            },
+            "else": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Step"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "wait_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "do"
+          ]
+        },
+        {
+          "required": [
+            "branch"
+          ]
+        },
+        {
+          "required": [
+            "wait_ms"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

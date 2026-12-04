@@ -1,0 +1,59 @@
+# Orchestrator (Python) dependencies. requirements.txt stays the install list the updater/setup scripts use;
+# keep both in sync and run `uv lock` after any change (CLAUDE.md §4: lockfiles are regenerated and verified).
+[project]
+name = "merope"
+version = "1.4.0"
+description = "Merope desktop companion: Orchestrator (voice, agents, tier router, REA, discovery, API synthesis)"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "sounddevice",
+    "mss",
+    "Pillow",
+    "PySide6-Essentials>=6.8",
+    "requests",
+    'keyboard; sys_platform == "win32"',
+    "faster-whisper",
+    'nvidia-cublas-cu12; sys_platform == "win32"',
+    'nvidia-cudnn-cu12==9.*; sys_platform == "win32"',
+    "pyttsx3",
+    "edge-tts",
+    "soundfile",
+    "moderngl==5.13.0",
+    "trimesh",
+    "psutil",
+    "websocket-client",
+    "anthropic",
+    'comtypes; sys_platform == "win32"',
+    'pyobjc-core; sys_platform == "darwin"',
+    'pyobjc-framework-Quartz; sys_platform == "darwin"',
+    'pyobjc-framework-ApplicationServices; sys_platform == "darwin"',
+    'pyobjc-framework-Vision; sys_platform == "darwin"',
+    'winrt-runtime; sys_platform == "win32"',
+    'winrt-Windows.Media.Ocr; sys_platform == "win32"',
+    'winrt-Windows.Graphics.Imaging; sys_platform == "win32"',
+    'winrt-Windows.Storage.Streams; sys_platform == "win32"',
+    'winrt-Windows.Foundation; sys_platform == "win32"',
+    'winrt-Windows.Foundation.Collections; sys_platform == "win32"',
+    'winrt-Windows.Globalization; sys_platform == "win32"',
+    'pyobjc-framework-Cocoa; sys_platform == "darwin"',
+    'keyring; sys_platform == "darwin"',
+    "pyyaml",
+    "jsonschema",
+    "websockets>=13",
+    "mcp>=2.3,<3",
+]
+
+[dependency-groups]
+dev = ["ruff>=0.17", "mypy>=2.4", "types-PyYAML"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+ignore = ["E501", "UP007", "UP045", "SIM105", "SIM108", "B008"]

@@ -1,0 +1,23 @@
+{"servers": [
+ {"server": {"name": "io.github.acme/notes", "title": "Notes", "description": "Local notes server", "version": "1.2.0",
+   "repository": {"url": "https://github.com/acme/notes-mcp", "source": "github"},
+   "packages": [{"registryType": "pypi", "identifier": "notes-mcp", "version": "1.2.0", "transport": {"type": "stdio"},
+                 "environmentVariables": [{"name": "NOTES_DIR", "isSecret": false}]},
+                {"registryType": "npm", "identifier": "@acme/notes", "version": "1.2.0", "transport": {"type": "stdio"},
+                 "packageArguments": [{"type": "positional", "value": "serve"}]}]},
+  "_meta": {"io.modelcontextprotocol.registry/official": {"status": "active", "isLatest": true,
+            "publishedAt": "2026-11-01T00:00:00Z", "updatedAt": "2026-11-20T00:00:00Z"}}},
+ {"server": {"name": "io.github.acme/notes", "title": "Notes (old)", "description": "Old version", "version": "1.1.0",
+   "packages": [{"registryType": "pypi", "identifier": "notes-mcp", "version": "1.1.0", "transport": {"type": "stdio"}}]},
+  "_meta": {"io.modelcontextprotocol.registry/official": {"status": "active", "isLatest": false,
+            "updatedAt": "2026-10-01T00:00:00Z"}}},
+ {"server": {"name": "com.example/hosted", "description": "Hosted weather", "version": "2.0.0",
+   "remotes": [{"type": "sse", "url": "https://example.com/sse"}, {"type": "streamable-http", "url": "https://example.com/mcp",
+                "headers": [{"name": "Authorization", "isSecret": true}]}]},
+  "_meta": {"io.modelcontextprotocol.registry/official": {"status": "active", "isLatest": true,
+            "updatedAt": "2026-11-25T00:00:00Z"}}},
+ {"server": {"name": "io.github.old/gone", "description": "Removed server", "version": "0.1.0",
+   "packages": [{"registryType": "oci", "identifier": "ghcr.io/old/gone", "version": "0.1.0", "transport": {"type": "stdio"}}]},
+  "_meta": {"io.modelcontextprotocol.registry/official": {"status": "deleted", "isLatest": true,
+            "updatedAt": "2026-11-26T00:00:00Z"}}}
+], "metadata": {"nextCursor": "io.github.old/gone:0.1.0", "count": 4}}

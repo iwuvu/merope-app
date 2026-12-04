@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Hardened runtime entitlements for the Merope shell (CLAUDE.md §5: TCC & code-signing hygiene). -->
+<plist version="1.0">
+<dict>
+  <!-- Drive other apps through Apple Events (AppleScript/JXA routes, Tier 1/3). -->
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+  <!-- Voice input (the Orchestrator's push-to-talk runs as our child). -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+</dict>
+</plist>

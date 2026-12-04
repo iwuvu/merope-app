@@ -1,0 +1,227 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Merope night surfaces (CLAUDE.md §0.8) + star palette (BRAND.md). */
+:root {
+  --radius: 0.75rem;
+  --background: #09090b;
+  --foreground: #f4f8ff;
+  --card: #111113;
+  --card-foreground: #f4f8ff;
+  --popover: #111113;
+  --popover-foreground: #f4f8ff;
+  --primary: #9db8ff; /* Starlight: the only brand blue */
+  --primary-foreground: #090c24;
+  --secondary: #18181b;
+  --secondary-foreground: #f4f8ff;
+  --muted: #18181b;
+  --muted-foreground: #c9d6f5b3; /* Mist */
+  --accent: #1d2140;
+  --accent-foreground: #f4f8ff;
+  --destructive: #f87171;
+  --border: #ffffff14;
+  --input: #ffffff1f;
+  --ring: #9db8ff;
+
+  --merope-night: #090c24;
+  --merope-indigo: #151a44;
+  --merope-starlight: #9db8ff;
+  --merope-core: #f4f8ff;
+  --merope-violet: #8b6cff;
+  --merope-cyan: #52d6ff;
+  --merope-gold: #ffc95c; /* earned: one gold thing at a time */
+  --merope-mist: #c9d6f5;
+}
+
+@theme inline {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont,
+    "SF Pro Text", system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-night: var(--merope-night);
+  --color-indigo: var(--merope-indigo);
+  --color-starlight: var(--merope-starlight);
+  --color-core: var(--merope-core);
+  --color-gold: var(--merope-gold);
+  --color-mist: var(--merope-mist);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-size: 13px;
+  }
+  /* Overlay windows (halo, pill) must be fully transparent. */
+  html.overlay,
+  html.overlay body {
+    background: transparent !important;
+    overflow: hidden;
+  }
+}
+
+/* ───── Halo: GPU-only animation (transform / opacity), see src/halo/haloStyle.ts ───── */
+.halo-frame {
+  position: absolute;
+  border-radius: 14px;
+  will-change: opacity, transform;
+}
+.halo-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--halo-width, 2px);
+  /* Show only the border band: content box is cut out of the padding box. */
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  overflow: hidden;
+}
+.halo-ring-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--halo-color);
+}
+.halo-sweep {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 300vmax;
+  height: 300vmax;
+  margin-left: -150vmax;
+  margin-top: -150vmax;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    var(--halo-color-2) 40deg,
+    var(--halo-core) 70deg,
+    var(--halo-color-2) 100deg,
+    transparent 160deg,
+    transparent 360deg
+  );
+  will-change: transform;
+  animation: halo-spin var(--halo-period, 2.4s) linear infinite;
+}
+.halo-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    0 0 var(--halo-blur, 18px) 2px var(--halo-glow),
+    inset 0 0 calc(var(--halo-blur, 18px) * 0.8) 0 var(--halo-glow);
+  will-change: opacity;
+}
+
+@keyframes halo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes halo-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes halo-pulse {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.004);
+  }
+}
+@keyframes halo-flash {
+  0%,
+  50%,
+  100% {
+    opacity: 1;
+  }
+  25%,
+  75% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .halo-sweep,
+  .halo-frame,
+  .halo-glow {
+    animation: none !important;
+  }
+}
+
+/* driver.js popover on night surfaces */
+.driver-popover.merope-tour {
+  background: #111113;
+  color: #f4f8ff;
+  border: 1px solid #ffffff1f;
+  border-radius: 12px;
+  box-shadow: 0 12px 40px #0009;
+}
+.driver-popover.merope-tour .driver-popover-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+.driver-popover.merope-tour .driver-popover-description {
+  color: #c9d6f5;
+}
+.driver-popover.merope-tour .driver-popover-arrow-side-bottom.driver-popover-arrow {
+  border-bottom-color: #111113;
+}
+.driver-popover.merope-tour .driver-popover-arrow-side-top.driver-popover-arrow {
+  border-top-color: #111113;
+}
+.driver-popover.merope-tour .driver-popover-arrow-side-left.driver-popover-arrow {
+  border-left-color: #111113;
+}
+.driver-popover.merope-tour .driver-popover-arrow-side-right.driver-popover-arrow {
+  border-right-color: #111113;
+}
+.driver-popover.merope-tour button {
+  background: #18181b;
+  color: #f4f8ff;
+  text-shadow: none;
+  border: 1px solid #ffffff1f;
+  border-radius: 8px;
+}

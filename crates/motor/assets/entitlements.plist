@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  merope-motor (macOS). Sign with the hardened runtime:
+    codesign -s "<identity>" -o runtime --entitlements assets/entitlements.plist merope-motor
+  Accessibility, Input Monitoring and Screen Recording are TCC grants (no entitlement exists for them);
+  preflight.run reports each one with a deeplink to System Settings.
+-->
+<plist version="1.0">
+<dict>
+  <!-- AppleEvents to System Events / target apps (AEDeterminePermissionToAutomateTarget). -->
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+  <!-- Not sandboxed: event taps, AX and CGEvent posting are unavailable inside the App Sandbox. -->
+  <key>com.apple.security.app-sandbox</key>
+  <false/>
+  <!-- Hardened runtime stays strict: no JIT, no unsigned memory, library validation on. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <false/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <false/>
+</dict>
+</plist>

@@ -1,0 +1,5 @@
+# Mac/Linux scripts must keep LF line endings (a CR breaks "#!/bin/bash" and the app cannot open)
+*.sh text eol=lf
+packaging/mac/Merope text eol=lf
+*.swift text eol=lf
+*.plist text eol=lf

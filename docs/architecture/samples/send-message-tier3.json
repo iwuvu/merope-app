@@ -1,0 +1,17 @@
+[
+  {"jsonrpc": "2.0", "id": 1, "method": "sys.hello", "params": {"protocol_version": "1.0.0", "role": "orchestrator"}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342400.0}},
+  {"jsonrpc": "2.0", "id": 2, "method": "mutex.acquire", "params": {"task_id": "t-42", "mode": "yield", "ttl_ms": 120000}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342400.1, "tier": 3}},
+  {"jsonrpc": "2.0", "method": "tier.step", "params": {"tier": 3, "step": 4, "of": 5, "label": "Write the message"}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342400.2, "tier": 3}},
+  {"jsonrpc": "2.0", "id": 3, "method": "ax.set_value", "params": {"query": {"role": "Edit", "name_re": "Type a message"}, "value": "On my way"}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342400.3, "tier": 3, "step_id": "s4"}},
+  {"jsonrpc": "2.0", "id": 4, "method": "ax.read", "params": {"query": {"role": "Edit", "name_re": "Type a message"}}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342400.4, "step_id": "s5"}},
+  {"jsonrpc": "2.0", "id": 5, "method": "ax.find", "params": {"query": {"role": "Button", "name_re": "^Send$"}}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342400.5, "step_id": "s5"}},
+  {"jsonrpc": "2.0", "id": 6, "method": "screen.capture", "params": {"roi": {"x": 300, "y": 120, "w": 900, "h": 640}, "baseline": true, "max_side": 512}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342400.6, "step_id": "s5"}},
+  {"jsonrpc": "2.0", "id": 7, "method": "ax.invoke", "params": {"ref": "e19", "pattern": "invoke"}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342400.7, "step_id": "s5"}},
+  {"jsonrpc": "2.0", "id": 8, "method": "screen.roi_diff", "params": {"roi": {"x": 300, "y": 120, "w": 900, "h": 640}, "baseline_id": "b7", "after_ms": 250, "min_ratio": 0.005}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342400.8, "step_id": "s5"}},
+  {"jsonrpc": "2.0", "id": 8, "result": {"changed": true, "ratio": 0.041, "phash_dist": 7}},
+  {"jsonrpc": "2.0", "method": "mutex.preempted", "params": {"task_id": "t-42", "cause": "physical_mouse"}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342401.0}},
+  {"jsonrpc": "2.0", "id": 9, "error": {"code": -32011, "message": "intent 'send' but target is 'Voice message'", "data": {"step": "s5"}}},
+  {"jsonrpc": "2.0", "method": "gate.confirm_request", "params": {"gate_id": "g1", "action": "Send WhatsApp — contact: Mum", "risk": "external"}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342400.05}},
+  {"jsonrpc": "2.0", "method": "gate.confirm_reply", "params": {"gate_id": "g1", "ok": true}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342400.07}},
+  {"jsonrpc": "2.0", "method": "task.finished", "params": {"task_id": "t-42", "ok": true, "tier": 3, "paused": false, "error": null, "escalations": []}, "meta": {"trace_id": "a1b2c3d4e5f6", "ts": 1796342401.5}}
+]

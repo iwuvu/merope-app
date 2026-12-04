@@ -1,0 +1,110 @@
+#!/bin/bash
+# Merope.app's launcher (Contents/MacOS/Merope).
+# Merope lives in ~/Library/Application Support/Merope (code, Python, models, data): the app bundle only carries
+# the code to install from, so updates (merope/updater.py) never touch the app and macOS keeps its permissions.
+#  - not set up yet, or this app carries newer code than what's installed: the setup window (MeropeSetup, a small
+#    native AppKit program) installs everything with no Terminal and starts Merope at the end;
+#  - already running from here: shows her window; running from another folder: asks before closing that one;
+#  - otherwise starts her. If she quits within seconds, a dialog shows why (never a silent failure).
+APP="$(cd "$(dirname "$0")/../.." && pwd)"
+BUNDLED="$APP/Contents/Resources/merope"
+HOME_DIR="$HOME/Library/Application Support/Merope"
+export PATH="$HOME/.local/bin:$HOME_DIR/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+build_time() { awk '{print $2+0}' "$1/BUILD" 2>/dev/null || echo 0; }
+dialog() {  # dialog <message> <buttons as AppleScript list> <default> -> the pressed button
+  /usr/bin/osascript - "$1" "$2" "$3" <<'OSA' 2>/dev/null
+on run argv
+  set b to run script item 2 of argv
+  return button returned of (display dialog (item 1 of argv) with title "Merope" buttons b default button (item 3 of argv) with icon note)
+end run
+OSA
+}
+
+# Opened straight from Downloads, macOS runs a read-only copy from /private/var/folders/.../AppTranslocation/...:
+# that path vanishes after quitting, so launch-at-login (data/app-path) would point at nothing. Ask for a move to
+# Applications, show the real app in Finder, and write nothing.
+case "$APP" in
+  */AppTranslocation/*)
+    dialog "Please move Merope to your Applications folder first.
+
+macOS is running her from a temporary copy because she was opened straight from Downloads, so she couldn't start at login or keep her permissions.
+
+Drag Merope into Applications, then open her from there." '{"Show in Finder"}' "Show in Finder" >/dev/null
+    shown=""
+    for c in "$HOME/Downloads/Merope/Merope.app" "$HOME/Downloads/Merope.app" "$HOME/Desktop/Merope/Merope.app"; do
+      [ -d "$c" ] && { /usr/bin/open -R "$c"; shown=1; break; }
+    done
+    [ -n "$shown" ] || /usr/bin/open "$HOME/Downloads"
+    exit 0
+    ;;
+esac
+
+# A newly downloaded Merope.app (a BUILD never installed from) installs its code over the old one, keeping data,
+# settings, Python and models; skipped only when she has already updated herself past it.
+fresh_app() {
+  [ "$(cat "$BUNDLED/BUILD" 2>/dev/null)" != "$(cat "$HOME_DIR/.bundle-build" 2>/dev/null)" ] \
+    && [ "$(build_time "$BUNDLED")" -ge "$(build_time "$HOME_DIR")" ]
+}
+if [ ! -f "$HOME_DIR/.setup-done" ] || [ ! -x "$HOME_DIR/.venv/bin/python" ] \
+   || [ "$(build_time "$BUNDLED")" -gt "$(build_time "$HOME_DIR")" ] || fresh_app; then
+  exec "$APP/Contents/MacOS/MeropeSetup" "$APP"
+fi
+
+cd "$HOME_DIR" || exit 1
+# Python imports `merope` case-sensitively even on a case-insensitive disk: repair an old "Merope" code folder
+real="$(ls -1 "$HOME_DIR" | grep -ix merope | head -1)"
+if [ -n "$real" ] && [ "$real" != "merope" ]; then
+  mv "$HOME_DIR/$real" "$HOME_DIR/merope_tmp_$$" && mv "$HOME_DIR/merope_tmp_$$" "$HOME_DIR/merope"
+fi
+if [ ! -d "$HOME_DIR/merope" ]; then
+  dialog "Merope's program files are missing. Open Merope.app again to repair them." '{"OK"}' "OK" >/dev/null
+  rm -f "$HOME_DIR/.setup-done"
+  exit 1
+fi
+mkdir -p data
+echo "$APP" > data/app-path   # launch at login opens the app (extras.py), so macOS keeps her permissions
+
+ours=""; others=""
+for pid in $(pgrep -f "merope\.(main|fx)"); do
+  cmd="$(ps -o command= -p "$pid" 2>/dev/null)"
+  cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)"
+  case "$cmd" in *"$HOME_DIR"*) ours="$ours $pid"; continue ;; esac
+  [ "$cwd" = "$HOME_DIR" ] && { ours="$ours $pid"; continue; }
+  case "$cmd" in *python*|*Python*) others="$others $pid" ;; esac
+done
+if [ -n "$others" ]; then
+  first=${others# }; first=${first%% *}
+  where="$(lsof -a -p "$first" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)"
+  ans="$(dialog "Another Merope is already running from:
+${where:-another folder}
+
+Two copies fight over the push-to-talk key, the microphone and the overlay. Close it and start this one?" \
+         '{"Cancel", "Close it"}' "Close it")"
+  [ "$ans" = "Close it" ] || exit 0
+  kill $others 2>/dev/null; sleep 1.5
+fi
+if [ -n "$ours" ]; then
+  # running older code than what's installed (updated on disk, not restarted yet): restart her on the new code
+  if [ -f data/running-build ] && [ -f BUILD ] && [ "$(cat data/running-build)" != "$(cat BUILD)" ]; then
+    kill $ours 2>/dev/null; sleep 2
+  else
+    echo chat > data/open.request   # already running: show her window
+    exit 0
+  fi
+fi
+export PYTHONUNBUFFERED=1
+start=$(wc -c < data/merope.log 2>/dev/null || echo 0)
+me=$$
+# never a silent failure: if she quits within 9 seconds, show why (this process becomes Merope below, keeping the
+# app's identity, so macOS ties her permissions to Merope.app)
+( for _ in 1 2 3 4 5 6 7 8 9; do sleep 1; kill -0 "$me" 2>/dev/null || break; done
+  if ! kill -0 "$me" 2>/dev/null; then
+    why="$(tail -c +$((start + 1)) "$HOME_DIR/data/merope.log" 2>/dev/null | tail -n 12)"
+    dialog "Merope couldn't start.
+
+${why:-(no log output)}
+
+Full log: $HOME_DIR/data/merope.log" '{"OK"}' "OK" >/dev/null
+  fi ) </dev/null >/dev/null 2>&1 &
+exec "$HOME_DIR/.venv/bin/python" -m merope.main >> data/merope.log 2>&1

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Merope uses Apple Events to work in other apps for you, the surest way before clicking.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Merope listens while you hold the talk key.</string>
+  <key>LSUIElement</key>
+  <true/>
+</dict>
+</plist>
