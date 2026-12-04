@@ -28,6 +28,7 @@ Pure numpy except the render functions (QPainter). Coordinates: x right, y up, z
 """
 import ast
 import math
+import re
 import time
 
 import numpy as np
@@ -1167,6 +1168,48 @@ def _vec3(v, default):
     return np.array(a, np.float64)
 
 
+def _words(s) -> set:
+    return {w.rstrip("s") for w in re.split(r"[^a-z0-9]+", str(s or "").lower()) if len(w) > 1}
+
+
+def model_targets(nodes, parts=None) -> list:
+    """Click targets of a real model: [(label, centre [x, y, z], radius)] in the model's own units.
+    nodes: assets3d.part_names (its named nodes / meshes). parts (Merope's "parts" on the model part): names the user
+    may click, matched to the nodes by their words ("left ventricle" -> node "LeftVentricle_low"), and/or
+    {"name": "...", "at": [x, y, z], "r": 0.3} points of her own on the model. Without parts every named node is a
+    target under its own (cleaned) name."""
+    nodes = [(str(n), np.asarray(c, np.float64), float(r)) for n, c, r in (nodes or [])]
+    if not parts:
+        return [(n, c.tolist(), r) for n, c, r in nodes][:64]
+    if isinstance(parts, (str, dict)):
+        parts = [parts]
+    out = []
+    for q in list(parts)[:64]:
+        if isinstance(q, dict):
+            label = str(q.get("name") or q.get("label") or "")[:40]
+            at = q.get("at", q.get("pos"))
+            if label and isinstance(at, (list, tuple)) and len(at) == 3:
+                try:
+                    out.append((label, [float(v) for v in at], max(0.05, float(q.get("r", 0.35)))))
+                except (TypeError, ValueError):
+                    pass
+                continue
+            q = label
+        label = str(q or "").strip()[:40]
+        ws = _words(label)
+        if not ws:
+            continue
+        best, best_s = None, 0.0
+        for n, c, r in nodes:
+            nw = _words(n)
+            s = len(ws & nw) / max(len(ws | nw), 1)
+            if s > best_s:
+                best, best_s = (c, r), s
+        if best is not None and best_s >= 0.34:
+            out.append((label, best[0].tolist(), best[1]))
+    return out
+
+
 def expand_models(raw: list) -> list:
     """Parts with "model" (a few words, e.g. "police car") become the real CC0 model (merope/assets3d.py): a named
     group part carrying the position, turn, motion, label and beat, and one child part per colour. The main app
@@ -1198,12 +1241,20 @@ def expand_models(raw: list) -> list:
             out.append(fb)
             continue
         name = str(d.get("name") or f"model{k}")
-        grp = {kk: v for kk, v in d.items() if kk not in ("model", "model_path", "shape", "size", "color", "mat")}
+        grp = {kk: v for kk, v in d.items() if kk not in ("model", "model_path", "shape", "size", "color", "mat",
+                                                          "parts")}
         grp.update(shape="group", name=name)
         out.append(grp)
-        for V, F, rgb in groups:
+        try:
+            nodes = assets3d.part_names(path, size)
+        except Exception:  # noqa: BLE001
+            nodes = []
+        targets = model_targets(nodes, d.get("parts"))
+        for j, (V, F, rgb) in enumerate(groups):
             hexc = "#%02X%02X%02X" % tuple(int(max(0, min(1, c)) * 255) for c in rgb)
             child = {"shape": "raw", "rawV": V, "rawF": F, "color": hexc, "parent": name}
+            if j == 0 and targets:
+                child["pick"] = targets
             if d.get("beat") is not None:
                 child["beat"] = d["beat"]
             if d.get("mat"):
@@ -2408,7 +2459,8 @@ class Figure:
                    balls=[(b[2], b[3], b[4]) for b in balls], lseg=lseg, linfo=linfo, ldepth=ldepth, order=order,
                    anchors=an, ext=ext, free=free, n_tris=len(tri), counts=(len(tri), len(seg), len(bxy), len(lseg)),
                    shadow=(sp[0], abs(sp[1, 0] - sp[2, 0]) / 2, max(abs(sp[3, 1] - sp[4, 1]) / 2, 2.0)), hulls=hulls,
-                   glows=[(an[p.i], p) for p in self.parts if p.glow and an[p.i] is not None and p.kind != "group"])
+                   glows=[(an[p.i], p) for p in self.parts if p.glow and an[p.i] is not None and p.kind != "group"],
+                   picks=self._picks(world, Vm, C, D, f, cx, cy))
         self.last = out
         return out
 
@@ -2542,6 +2594,7 @@ class Figure:
             pa, _ = project((Vm @ (pt - C))[None, :], D, f, cx, cy)
             free.append((float(pa[0, 0]), float(pa[0, 1])))
         self.last = dict(cx=cx, cy=cy, f=f, fit=fit, D=D, R=R, anchors=an, ext=ext, free=free,
+                         picks=self._picks(world, Vm, C, D, f, cx, cy),
                          n_tris=self.tris, counts=(len(items), 0, 0, 0),
                          glows=[(an[p.i], p) for p in self.parts if p.glow and an[p.i] is not None and p.kind != "group"])
         Lw = view_matrix(yaw, 0).T @ SHADOW_LIGHT
@@ -2680,6 +2733,40 @@ class Figure:
     def labels(self):
         """[(part, text)] for parts with labels."""
         return [(p, p.label) for p in self.parts if p.label]
+
+    def _picks(self, world, Vm, C, D, f, cx, cy):
+        """Click targets beyond the labels, on screen: [(text, (x, y), radius px)]. A real model's named nodes or
+        Merope's "parts" for it (model_targets, carried by its first colour piece), and parts she named but did not
+        label ("name":"crank")."""
+        out = []
+        for p, wp in zip(self.parts, world):
+            if wp is None:
+                continue
+            Rv, _Rf, tw, g = wp
+            tg = p.params.get("pick")
+            if tg:
+                P = np.array([c for _, c, _ in tg], np.float64) * g @ Rv.T + tw
+                xy, dp = project((P - C) @ Vm.T, D, f, cx, cy)
+                for (text, _, r), q, d in zip(tg, xy, dp):
+                    out.append((text, (float(q[0]), float(q[1])), f * float(r) * g / max(float(d), 1e-6)))
+            elif p.name and not p.label and p.copy_of is None and named_for_people(p.name):
+                q, d = project((Vm @ (tw - C))[None, :], D, f, cx, cy)
+                ext = f * 0.5 * float(p.size.max()) * g / max(float(d[0]), 1e-6) if p.kind != "group" else 4.0
+                out.append((" ".join(p.name.replace("_", " ").split()), (float(q[0, 0]), float(q[0, 1])), ext))
+        return out
+
+    def pick_targets(self):
+        """The last frame's extra click targets (see _picks)."""
+        return list((self.last or {}).get("picks") or [])
+
+
+_AUTO_NAME = re.compile(r"^(?:part|group|grp|g|p|model|piece|obj|node|n|s|shape)?[\s_-]*\d*$", re.I)
+
+
+def named_for_people(name: str) -> bool:
+    """A part name worth telling Merope about ("crank", "left wing"), not an index ("p3", "model0", "g1")."""
+    n = str(name or "").strip()
+    return len(re.sub(r"[^A-Za-z]", "", n)) >= 3 and not _AUTO_NAME.match(n)
 
 
 def pick_label(label_hits, part_hits, pt, slack=6.0):

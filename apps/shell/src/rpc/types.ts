@@ -4,14 +4,23 @@
  * protocol/merope-rpc.schema.json and these hand-written shapes are then replaced by generated ones.
  */
 import type {
+  EApprovalClosed,
+  EApprovalRequest,
+  EChatMessage,
+  EFaceState,
   EGateConfirmReply,
   EHaloGeometry,
   EMutexPreempted,
   ETaskFinished,
   ETierEscalated,
   ETierStep,
+  FaceJob,
+  FaceState,
   Id,
   Meta,
+  PApprovalAnswer,
+  PAskSend,
+  PFaceHello,
   PGateConfirmRequest,
   PPaletteRun,
   Rect,
@@ -81,6 +90,14 @@ export interface PreflightCheck {
   label?: string;
 }
 
+/* --- Alive UI contract (protocol 1.1.0, ADR-004; generated in ./gen.ts) --- */
+
+/** Merope's one state machine (CLAUDE.md section 7). Every alive surface shows the same states. */
+export type FaceStateName = FaceState;
+export const FACE_STATES: readonly FaceStateName[] = ["idle", "listening", "thinking", "speaking", "working", "waiting_for_you", "done", "error", "sleeping"];
+export type ApprovalVerdict = PApprovalAnswer["verdict"];
+export type { EApprovalClosed, EApprovalRequest, EChatMessage, EFaceState, FaceJob, PApprovalAnswer, PAskSend, PFaceHello };
+
 /** Action id the shell uses to send free text to Merope (PENDING well-known palette action). */
 export const PROMPT_SEND = "prompt.send";
 
@@ -91,7 +108,10 @@ export type ShellMethod =
   | "palette.list_actions"
   | "palette.run"
   | "preflight.run"
-  | "task.abort";
+  | "task.abort"
+  | "ask.send"
+  | "approval.answer"
+  | "face.hello";
 
 export interface JsonRpcRequest {
   jsonrpc: "2.0";

@@ -72,12 +72,12 @@ def _emit(event: dict):
 AGENT_COLORS = {
     "Merope": "#9DB8FF",    # starlight blue
     "Atlas": "#E8AE92",     # ember orange
-    "Electra": "#8FCBE3",   # sky cyan
+    "Electra": "#52D6FF",   # nebula cyan
     "Maia": "#E7AFC8",      # rose pink
-    "Alcyone": "#A8B8E6",   # lavender
+    "Alcyone": "#FFB98A",   # peach
     "Taygete": "#98D4BF",   # mint
     "Celaeno": "#B9AAE3",   # orchid
-    "Asterope": "#BCC8DC",  # silver blue
+    "Asterope": "#D6D6D6",  # silver
 }
 
 STATUS_TEXT = {"Working": "On it", "Queued": "Up next", "NeedsYou": "Waiting for you", "Done": "Done",

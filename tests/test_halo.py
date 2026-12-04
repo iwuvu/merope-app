@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QRect  # noqa: E402
+from PySide6.QtCore import QRect, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -82,6 +82,36 @@ class Overlay(unittest.TestCase):
         self.assertTrue(self.fx.halo.on)
         self.fx.handle({"op": "clear"})
         self.assertFalse(self.fx.halo.on)
+
+    def test_meeting_pill_survives_esc_and_its_stop_button_emits(self):
+        events = []
+        h = self.fx.halo
+        old = h._emit
+        h._emit = events.append
+        try:
+            self.fx.handle({"op": "halo", "on": True, "rect": None, "label": "Taking meeting notes", "mode": "rec"})
+            pill = h.rec
+            self.assertTrue(pill.isVisible())
+            self.assertFalse(h.isVisible())                  # no border round the screen
+            self.assertEqual(pill.timer.interval(), H.REC_FRAME_MS)
+            pill.repaint()
+            self.fx.handle({"op": "clear"})                   # Esc clears the overlay...
+            self.fx.handle({"op": "halo", "on": False})       # ...and a drive's halo goes off
+            self.assertTrue(pill.isVisible())                 # the meeting pill stays
+            from PySide6.QtCore import QPoint
+            from PySide6.QtTest import QTest
+            QTest.mouseClick(pill, Qt.LeftButton, pos=QPoint(5, 5))          # on the label: nothing
+            self.assertEqual(events, [])
+            c = pill.stop_rect().center()
+            QTest.mouseClick(pill, Qt.LeftButton, pos=QPoint(int(c.x()), int(c.y())))
+            self.assertEqual(events, [{"event": "meeting_stop"}])
+            self.fx.handle({"op": "halo", "on": False, "mode": "rec"})
+            self.assertFalse(pill.isVisible())
+            self.assertFalse(pill.timer.isActive())
+        finally:
+            h._emit = old
+            if h.rec is not None:
+                h.rec.close()
 
     def test_cursor_say_goes_to_the_bubble(self):
         self.fx.cursor_updates = True

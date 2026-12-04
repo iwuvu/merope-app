@@ -285,7 +285,13 @@ class Filler:
 
     @property
     def cfg(self) -> dict:
-        return fcfg(getattr(self.app, "cfg", {}) or {})
+        """The voice settings, each also behind its kill switch (merope/flags.py: filler, backchannels)."""
+        from . import flags
+        app_cfg = getattr(self.app, "cfg", {}) or {}
+        c = fcfg(app_cfg)
+        c["first_sound"] = bool(c["first_sound"]) and flags.on(app_cfg, "filler")
+        c["backchannels"] = bool(c["backchannels"]) and flags.on(app_cfg, "backchannels")
+        return c
 
     @property
     def speaker(self):

@@ -256,6 +256,9 @@ class Shell(QObject):
         if not self.main.isVisible() and self.island.route(page, args):   # notch/tray click -> the island
             self.launch.take_notch()
             return
+        from .. import web_shell
+        if page == "chat" and not self.main.isVisible() and web_shell.take(self.app, "chat"):   # the web chat
+            return
         if page:
             self.app.bridge.pageRequested.emit(page, args)
         if self.main.isVisible():

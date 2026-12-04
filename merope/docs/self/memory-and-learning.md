@@ -33,6 +33,23 @@ listed under **Recently learned** with **Undo**.
   off. Passwords, card numbers, API keys and government ids are never learned.
 - A told memory always stays "told".
 
+## Watch me: show her once
+
+Say "watch me", "let me show you" or "learn this", then do the task yourself. The border says "Watching and
+learning — say done or press Esc" and a card with a **Done** button stays open. I record your real clicks, typing
+and keys with the control under each (UI Automation on Windows, Accessibility on a Mac), for up to 10 minutes.
+
+When you say done (or press Esc) I drop wandering clicks and my own windows, turn the parts that change (a name, a
+message) into blanks, prefer an app's API or connection over clicks when I know one, and write it up as a skill.
+Then I ask: "I learned 'send a WhatsApp text', save it?". Saved skills keep every earlier version so you can roll
+back, and next time you ask for that task I do it myself with your new values. A demonstration you gave by taking
+over during a task can be learned the same way ("learn what I just showed you").
+
+The recording stays on this PC (data\demos\); one model call writes the skill. Mac: needs Accessibility and Input
+Monitoring.
+
+Where: Settings › Privacy & approvals [settings/privacy]
+
 ## Your profile
 
 Where: Memory › About you [memory]

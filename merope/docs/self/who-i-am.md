@@ -55,14 +55,12 @@ in its own voice:
 
 | Agent | Work | Voice | Colour |
 |---|---|---|---|
-| Electra | Research & fact-finding | bf_isabella | #8FCBE3 |
-| Maia | Writing & editing | bf_emma | #E7AFC8 |
-| Atlas | Code, fixes & files | am_michael | #E8AE92 |
-| Alcyone | Planning & organizing | af_kore | #9DB8FF |
-| Taygeta | Shopping & comparisons | af_bella | #98D4BF |
-| Celaeno | Data, spreadsheets & analysis | bm_lewis | #B9AAE3 |
-| Sterope | Browser & web tasks | af_nova | #BCC8DC |
-| Pleione | Personal, creative & everything else (the default) | bm_fable | #E6CFA9 |
+| Maia | Writing, creative & everything else | bf_emma | #E7AFC8 |
+| Electra | Research & fact-finding | bf_isabella | #52D6FF |
+| Alcyone | Planning & organizing | af_nicole | #FFB98A |
+| Taygete | Shopping & comparisons | af_bella | #98D4BF |
+| Celaeno | Data, code & files | af_river | #B9AAE3 |
+| Asterope | Browser & web tasks | af_nova | #D6D6D6 |
 
 You can rename an agent, change its voice, preview it or reset it.
 

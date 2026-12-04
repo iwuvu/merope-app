@@ -6,6 +6,7 @@
  * verifies, a 1-click confirm gate, a physical-input yield (pause + auto resume) and `task.finished`.
  */
 import { makeMeta, parseFrame, isRequest, isResponse, type Transport } from "./client";
+import { AliveDemo, type AliveDemoOptions } from "./mockAlive";
 import {
   PROMPT_SEND,
   PROTOCOL_VERSION,
@@ -116,6 +117,8 @@ export class MockOrchestrator implements Transport {
   private closed = false;
   /** Every frame the mock received (tests inspect it). */
   readonly received: JsonRpcMessage[] = [];
+  /** The alive UI demo (face.state / chat.message / approval.request). */
+  readonly alive: AliveDemo;
 
   constructor(opts: MockOptions = {}) {
     this.sched = opts.scheduler ?? realScheduler;
@@ -125,6 +128,20 @@ export class MockOrchestrator implements Transport {
       dpi: opts.dpi ?? 1,
       speed: opts.speed ?? 1,
     };
+    this.alive = new AliveDemo({
+      setTimeout: (fn, ms) => this.sched.setTimeout(fn, ms),
+      clearTimeout: (h) => this.sched.clearTimeout(h),
+      event: (method, params) => this.event(method, params),
+      speed: this.opts.speed,
+    });
+  }
+
+  /** Start the alive demo: cycles every face state, or holds `pin`. */
+  startAliveDemo(opts: AliveDemoOptions = {}) {
+    this.alive.start(opts);
+  }
+  stopAliveDemo() {
+    this.alive.stop();
   }
 
   get isRunning() {
@@ -146,6 +163,7 @@ export class MockOrchestrator implements Transport {
   close() {
     this.closed = true;
     this.stop();
+    this.alive.stop();
     this.listeners.clear();
   }
 
@@ -211,6 +229,23 @@ export class MockOrchestrator implements Transport {
       case "task.abort":
         this.reply(m.id, { ok: true });
         this.abort();
+        return;
+      case "ask.send": {
+        const text = String(params.text ?? "").trim();
+        if (!text) return this.error(m.id, RpcCodes.InvalidParams, "text is required");
+        this.reply(m.id, { ok: true });
+        this.alive.onAsk(text);
+        return;
+      }
+      case "approval.answer": {
+        const verdict = String(params.verdict ?? "");
+        if (!params.id || !["allow_once", "always", "deny"].includes(verdict)) return this.error(m.id, RpcCodes.InvalidParams, "id and verdict are required");
+        this.reply(m.id, { ok: this.alive.onAnswer(String(params.id), verdict) });
+        return;
+      }
+      case "face.hello":
+        this.reply(m.id, { ok: true });
+        this.alive.hello();
         return;
       default:
         return this.error(m.id, RpcCodes.MethodNotFound, `Method not found: ${m.method}`);

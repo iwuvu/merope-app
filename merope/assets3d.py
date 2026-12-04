@@ -144,15 +144,51 @@ def _hex(h):
     return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)]) / 255.0
 
 
+# words that name nothing a person would click ("Cube.001", "mesh_3", "Node", "Material")
+_GENERIC = {"mesh", "node", "object", "obj", "cube", "sphere", "cylinder", "plane", "primitive", "geometry", "geo",
+            "material", "mat", "default", "root", "scene", "group", "model", "polysurface", "polygon", "shape",
+            "body", "part", "piece", "untitled", "gltf", "glb", "colormap", "low", "high", "lod"}
+
+
+_HEXLIKE_WORDS = {"bed", "face", "cafe", "deaf", "bead", "fade", "dead", "feed", "beef", "bad", "add", "cab", "dab",
+                  "fed", "ebb", "deed", "babe"}
+
+
+def clean_name(raw: str) -> str:
+    """A node / mesh name as words a person says ("Left_Ventricle.001" -> "left ventricle"), or "" when it names
+    nothing (numbers, "Cube.003", "mesh_0")."""
+    s = re.sub(r"([a-z])([A-Z])", r"\1 \2", str(raw or ""))
+    words = [w for w in re.split(r"[^A-Za-z]+", s.lower()) if w]
+    words = [w for w in words if len(w) > 1]
+    while len(words) > 1 and re.fullmatch(r"[a-f]{2,4}", words[-1]) and words[-1] not in _HEXLIKE_WORDS:
+        words.pop()   # "Sniper_7dc" / "Revolver_Small_fbe": an exporter's hash suffix, not a word
+    if not words or all(w in _GENERIC for w in words):
+        return ""
+    return " ".join(words)[:40]
+
+
+_names: dict[str, list] = {}
+
+
+def part_names(path, size=2.0) -> list:
+    """[(name, centre (3,), radius)] of the model's named nodes, in groups()' coordinates (centred, largest side =
+    size): the click targets of a model on the overlay. Nodes that share a name are one target."""
+    key = f"{path}|{float(size):.3f}"
+    if key not in _names:
+        groups(path, size)
+    return list(_names.get(key) or [])
+
+
 def groups(path, size=2.0, base_rgb=None) -> list:
     """[(V (n, 3) float32, F (m, 3) int32, rgb (3,) 0..1)] for the model at path: centred, its largest side = size,
-    y up, one group per colour. Cached per (path, size)."""
+    y up, one group per colour. Cached per (path, size). Also fills part_names() for the same (path, size)."""
     key = f"{path}|{float(size):.3f}"
     if key in _loaded:
         return _loaded[key]
     import trimesh
     sc = trimesh.load(str(path), file_type="glb", force="scene")
     pieces = []
+    by_node: dict[str, list] = {}
     for node in sc.graph.nodes_geometry:
         T, gname = sc.graph[node]
         g = sc.geometry[gname]
@@ -160,6 +196,9 @@ def groups(path, size=2.0, base_rgb=None) -> list:
             continue
         V = trimesh.transformations.transform_points(np.asarray(g.vertices, np.float64), T)
         F = np.asarray(g.faces, np.int64)
+        nm = clean_name(node) or clean_name(gname)
+        if nm:
+            by_node.setdefault(nm, []).append(V)
         mat = getattr(g.visual, "material", None)
         fac = getattr(mat, "baseColorFactor", None)
         label = f"{node} {gname} {getattr(mat, 'name', '') or ''}".lower()
@@ -184,11 +223,19 @@ def groups(path, size=2.0, base_rgb=None) -> list:
             shade = np.clip(base * (0.72 + 0.11 * k) + 0.06 * (k == 4), 0, 1)
             pieces.append((V, F[sel], shade))
     if not pieces:
+        _names[key] = []
         return []
     allv = np.concatenate([p[0][np.unique(p[1])] for p in pieces])
     lo, hi = allv.min(0), allv.max(0)
     centre, ext = (lo + hi) / 2, float((hi - lo).max()) or 1.0
     k = float(size) / ext
+    targets = []
+    if 1 < len(by_node) <= 64 or (len(by_node) == 1 and len(sc.graph.nodes_geometry) > 1):
+        for nm, vs in by_node.items():
+            P = (np.concatenate(vs) - centre) * k
+            c = (P.min(0) + P.max(0)) / 2
+            targets.append((nm, c, float(np.linalg.norm(P - c, axis=1).max()) * 0.8))
+    _names[key] = targets
     merged = {}
     for V, F, rgb in pieces:   # one group per colour (fewer draw calls)
         key_c = tuple(np.round(rgb, 3))

@@ -30,8 +30,16 @@ LABEL_MAX = 40
 
 
 # ------------------------------------------------------------------------------------------- halo + talking cursor
+halo_listeners: list = []   # fn(on, label) on every halo change (merope/face_bus.py: the "working" face)
+
+
 def halo(fx, on: bool, rect=None, label: str = "", step: int = 0):
     """Send the halo op through an FxClient (fx.halo) or anything with send(**cmd); never raises."""
+    for fn in list(halo_listeners):
+        try:
+            fn(bool(on), str(label or ""))
+        except Exception:  # noqa: BLE001
+            pass
     if fx is None:
         return
     try:

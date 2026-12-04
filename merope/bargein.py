@@ -126,7 +126,8 @@ class BargeIn:
         return self._bt[1]
 
     def enabled(self) -> bool:
-        return bool(self.cfg["barge_in"]) and not self.bluetooth_only() and not getattr(self.app, "paused", False)
+        from . import flags   # flags.barge_in: the kill switch on top of voice.barge_in
+        return bool(self.cfg["barge_in"]) and flags.on(getattr(self.app, "cfg", {}) or {}, "barge_in")             and not self.bluetooth_only() and not getattr(self.app, "paused", False)
 
     def _speaking(self) -> bool:
         sp = getattr(self.app, "speaker", None)

@@ -10,7 +10,9 @@ with what it saw last time and fires on:
     stale      nothing changed for `stale_minutes` (fires once, re-arms on the next change)
 
 Sources: url (a web page, text only), file, folder, mailbox (a Gmail search through Merope's own Google connector,
-merope/mcp_google.py), command (a shell command's output; never-list or unreadable commands are refused).
+merope/mcp_google.py), command (a shell command's output; never-list or unreadable commands are refused), call (a
+Teams/Zoom/Meet/WhatsApp call going on, merope/meetings.py find_calls; target "any" or "zoom,teams"; "new" fires when
+a call starts, looked at every minute; jobs.check_watch hands it to the meeting notes instead of starting a job).
 `pattern` (a regular expression) narrows the content to what matches (its first group if it has one).
 
 The first look only sets the baseline (except threshold, which fires if the number is already past it). An optional
@@ -30,10 +32,11 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SOURCES = ("url", "file", "folder", "mailbox", "command")
+SOURCES = ("url", "file", "folder", "mailbox", "command", "call")
 CHECKS = ("new", "changed", "threshold", "stale")
 DEFAULT_EVERY = 15
-MIN_EVERY = {"file": 1, "folder": 1}          # minutes; everything else at least 5
+MIN_EVERY = {"file": 1, "folder": 1, "call": 1}   # minutes; everything else at least 5
+DEFAULT_EVERY_FOR = {"call": 1}
 MIN_EVERY_OTHER = 5
 MAX_EVERY = 7 * 24 * 60
 MAX_BYTES = 2_000_000
@@ -43,7 +46,8 @@ ERRORS_TO_REPORT = 3                           # failed looks in a row before th
 _TARGET_KEYS = ("target", "url", "path", "file", "folder", "query", "command", "what")
 _SOURCE_WORDS = {"web": "url", "page": "url", "website": "url", "link": "url", "dir": "folder", "directory": "folder",
                  "mail": "mailbox", "email": "mailbox", "gmail": "mailbox", "inbox": "mailbox", "cmd": "command",
-                 "shell": "command", "script": "command"}
+                 "shell": "command", "script": "command", "calls": "call", "meeting": "call",
+                 "meetings": "call"}
 _CHECK_WORDS = {"new_items": "new", "added": "new", "diff": "changed", "change": "changed", "crossed": "threshold",
                 "above": "threshold", "below": "threshold", "old": "stale", "quiet": "stale"}
 
@@ -61,9 +65,11 @@ def normalize(w) -> dict:
     if source not in SOURCES:
         raise ValueError("a watch source is one of: " + ", ".join(SOURCES))
     target = next((str(w[k]).strip() for k in _TARGET_KEYS if str(w.get(k) or "").strip()), "")
+    if not target and source == "call":
+        target = "any"
     if not target and source != "mailbox":
         raise ValueError(f"which {source} should I watch?")
-    check = str(w.get("check") or w.get("on") or ("new" if source in ("folder", "mailbox") else "changed")).lower()
+    check = str(w.get("check") or w.get("on") or ("new" if source in ("folder", "mailbox", "call") else "changed")).lower()
     check = _CHECK_WORDS.get(check, check)
     if check not in CHECKS:
         raise ValueError("a watch checks for one of: " + ", ".join(CHECKS))
@@ -84,7 +90,7 @@ def normalize(w) -> dict:
             raise ValueError("I can't read that command to the end, so I won't run it on a schedule; use a simpler one")
     lo = MIN_EVERY.get(source, MIN_EVERY_OTHER)
     try:
-        every = float(w.get("every") or w.get("every_minutes") or DEFAULT_EVERY)
+        every = float(w.get("every") or w.get("every_minutes") or DEFAULT_EVERY_FOR.get(source, DEFAULT_EVERY))
     except (TypeError, ValueError):
         raise ValueError("'every' is a number of minutes") from None
     out["every"] = int(min(MAX_EVERY, max(lo, every)))
@@ -117,8 +123,10 @@ def describe(w: dict) -> str:
     """'When https://x changes (looked at every 15 min)'."""
     t = w.get("target", "")
     name = {"url": t, "file": t, "folder": f"the folder {t}", "mailbox": f"mail matching '{t}'",
-            "command": f"the output of '{t[:60]}'"}.get(w.get("source"), t)
-    what = {"new": f"something new shows up in {name}" if w.get("source") != "mailbox" else f"new {name}",
+            "command": f"the output of '{t[:60]}'",
+            "call": "a call (" + ("Teams, Zoom, Meet or WhatsApp" if t in ("", "any") else t) + ")"}.get(w.get("source"), t)
+    what = {"new": f"something new shows up in {name}" if w.get("source") not in ("mailbox", "call") else
+            (f"new {name}" if w.get("source") == "mailbox" else f"{name} starts"),
             "changed": f"{name} changes",
             "stale": f"{name} hasn't changed for {_mins(w.get('stale_minutes', 1440))}"}.get(w.get("check"))
     if w.get("check") == "threshold":
@@ -230,7 +238,12 @@ def search_mail(query: str) -> list:
     return out
 
 
-def look(w: dict, *, fetch=fetch_url, run=run_command, mail=search_mail) -> Look:
+def find_calls(want: str = "any") -> list:
+    from .meetings import find_calls as fc
+    return fc(want)
+
+
+def look(w: dict, *, fetch=fetch_url, run=run_command, mail=search_mail, calls=find_calls) -> Look:
     """Look at the source once. Never raises: problems come back in Look.error."""
     src, target, pattern = w["source"], w.get("target", ""), w.get("pattern")
     try:
@@ -258,6 +271,9 @@ def look(w: dict, *, fetch=fetch_url, run=run_command, mail=search_mail) -> Look
             return Look(text, [(n, n) for n, _m, _s in entries], float(len(entries)), newest)
         if src == "mailbox":
             found = mail(target)
+            return Look("\n".join(k for k, _l in found), list(found), float(len(found)))
+        if src == "call":
+            found = calls(target or "any")
             return Look("\n".join(k for k, _l in found), list(found), float(len(found)))
     except Exception as e:  # noqa: BLE001
         return Look(error=f"{type(e).__name__}: {str(e)[:200]}")
@@ -294,7 +310,8 @@ def evaluate(w: dict, state: dict, seen: Look, now: float | None = None) -> tupl
         st["last_change"], st["stale_fired"] = seen.changed_at, False
     st["fp"] = fp
     keys = [_h(k) for k, _l in seen.items]
-    st["items"] = (list(dict.fromkeys(prev + keys)))[-MAX_ITEMS:]
+    # a call is new each time it starts again: remember only what is there now (edge, not "ever seen")
+    st["items"] = keys if w.get("source") == "call" else (list(dict.fromkeys(prev + keys)))[-MAX_ITEMS:]
     check, fired, what = w["check"], False, ""
     if check == "new" and not first:
         new = [label for (k, label), hk in zip(seen.items, keys, strict=True) if hk not in old_items]

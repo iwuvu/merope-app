@@ -17,8 +17,14 @@ Speaking
 - **Voice volume**: 0 to 1.5. `tts.volume`, default 1.0.
 - **Captions while Merope talks**: what I say appears word by word at the bottom of the screen. To turn captions
   off, switch this off. `overlay.captions`, default on.
-- **Voice engine**: Auto, Kokoro (natural) or Windows (works without the voice files). `tts.engine`, default
-  `auto`. "Restart to apply" when changed.
+- **Stop when I talk over her**: start talking while I speak and I stop to listen. `voice.barge_in`, default on
+  (off by itself with a Bluetooth headset's mic).
+- **A quick "mm" while she thinks**: `voice.first_sound`, default on.
+- **Little "mhm"s while I talk**: in your long pauses, at most every 8 s. `voice.backchannels`, default off.
+- **Tap to talk**: tap the talk key once to start, again to send; I also send when you stop talking.
+  `voice.tap_to_talk`, default on.
+- **Voice engine**: Auto, Kokoro (natural) or Windows (works without the voice files); ElevenLabs and Edge voices
+  when set up. `tts.engine`, default `auto`. "Restart to apply" when changed.
 
 Sounds
 - **Drawing sounds**: a soft pencil sound while I draw. `overlay.pen_sounds`, default on.
@@ -84,13 +90,16 @@ Your words
 
 Where: Settings › Shortcuts [settings/shortcuts]
 
-- Header chip "Hold Ctrl to talk"; **Reset to defaults** appears once you changed a key.
+- Header chip "Hold Right Ctrl to talk" (it names your key); **Reset to defaults** appears once you changed a key.
 - Keys (click, press the new keys, let go; a single key like Ctrl works; Esc cancels; a key another shortcut
   uses is refused):
   - **Push to talk**: hold, talk, let go; move the pointer while holding to highlight. `hotkeys.push_to_talk`,
-    default `ctrl` (either Ctrl).
+    default `right ctrl` (`ctrl` = either Ctrl).
   - **Stop**: stop talking, clear the drawings, stop the turn. `hotkeys.stop`, default `esc`.
   - **Dictation**: `hotkeys.dictation`, default `f8`.
+  - **Ask Merope**: opens the Ask bar from any app. `hotkeys.quick_ask`, default `ctrl+alt+space` (Mac:
+    `option+space`).
+  - On a Mac shortcuts are single keys, and the talk key is Right Option (`mac_ptt_key`).
 - Push to talk › **Hold before listening**: how long Ctrl must be held alone before I listen, 0.1 to 0.6 s.
   `ptt_hold_delay_s`, default 0.2.
 

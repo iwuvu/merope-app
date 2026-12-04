@@ -9,6 +9,10 @@ import { PaletteView } from "@/palette/PaletteView";
 import { OnboardingView } from "@/onboarding/OnboardingView";
 import { maybeShowOnboarding } from "@/onboarding/startup";
 import { DemoView } from "@/DemoView";
+import { IslandView } from "@/alive/IslandView";
+import { AskView } from "@/alive/AskView";
+import { ChatView } from "@/alive/ChatView";
+import { VoiceView } from "@/alive/VoiceView";
 
 /**
  * Ctrl/Cmd+K inside any focused Merope window opens the palette. The *global* shortcut is
@@ -53,6 +57,10 @@ export function App({ view }: { view: ViewName }) {
         {view === "palette" && <PaletteView />}
         {view === "onboarding" && <OnboardingView />}
         {view === "demo" && <DemoView />}
+        {view === "island" && <IslandView />}
+        {view === "ask" && <AskView />}
+        {view === "chat" && <ChatView />}
+        {view === "voice" && <VoiceView />}
       </TooltipProvider>
     </RpcContext.Provider>
   );

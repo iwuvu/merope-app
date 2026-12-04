@@ -28,6 +28,19 @@ in a time zone, next run, missed runs, plain-language summary; its own cron read
   contributors. `merope/stuck.py` is adapted from `openhands/sdk/conversation/stuck_detector.py` (the drive's stuck
   detector). Licence text: `merope/third_party/openhands/LICENSE`.
 
+Alive UI (the web shell, `apps/shell`; details in `assets/CREDITS.md`):
+
+- **"AI Orb Mascot"** by aln.omrv (https://rive.app/marketplace/28088-53050-ai-orb-mascot/), licensed CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Shipped as `apps/shell/public/rive/merope-orb.riv`; recoloured /
+  wired by Merope (runtime tint per sister, driven by Merope's face states).
+- **ai-elements** by Vercel (github.com/vercel/ai-elements), Apache-2.0, Copyright 2023 Vercel, Inc.
+  `apps/shell/src/components/ai-elements/{shimmer,reasoning,confirmation}.tsx` are modified copies (changes noted
+  in each file's header). Licence: http://www.apache.org/licenses/LICENSE-2.0
+- **ElevenLabs UI** (github.com/elevenlabs/ui), MIT, Copyright (c) 2025 Eleven Labs Inc.
+  `apps/shell/src/components/elevenlabs/orb.tsx` is a modified copy of its Orb.
+- **assistant-ui** (github.com/assistant-ui/assistant-ui), MIT; **Rive runtime** (`@rive-app/react-canvas`), MIT;
+  **three.js** and **@react-three/fiber**, MIT. Used as npm packages.
+
 MIT License text (applies to the MIT portions above):
 
     Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated

@@ -27,6 +27,7 @@ ROLES = ["id", "name", "category", "description", "monogram", "color", "auth", "
 
 STATUS = {"connected": ("Connected", "success"), "needs_sign_in": ("Needs sign-in", "warning"),
           "expired": ("Token expired", "warning"), "error": ("Error", "danger"),
+          "needs_more_access": ("Sign in again for Docs & Sheets", "warning"),
           "connecting": ("Connecting", "info"), "available": ("", "neutral")}
 
 CATEGORY_ORDER = ["Email & calendar", "Notes & docs", "This PC", "Project management", "Tasks", "Meetings",

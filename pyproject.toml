@@ -38,6 +38,8 @@ dependencies = [
     'winrt-Windows.Globalization; sys_platform == "win32"',
     'pyobjc-framework-Cocoa; sys_platform == "darwin"',
     'keyring; sys_platform == "darwin"',
+    'soundcard; sys_platform == "win32"',
+    'pyobjc-framework-ScreenCaptureKit; sys_platform == "darwin"',
     "pyyaml",
     "jsonschema",
     "websockets>=13",

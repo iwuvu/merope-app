@@ -33,12 +33,16 @@ Events: notch_click {rect: {x,y,w,h} physical px of the island}, card_click {ind
 (a click on a click ring; wait: the ring was a walkthrough step that waits for it, merope/guided.py),
 job_click {id}, sister_reply {id, text}, sister_answer {id, text}, button {action, value}, cleared (Clear pill), highlight_pending, highlight {strokes, bbox} (physical screen px),
 tray_open {page?}, tray_item {page, args} (a recent chat/job), tray_ask (Ask Merope…), tray_tour, tray_pause {paused}, tray_quit, card_closed {id} (a card's red dot),
-figure_pick {part, figure, x, y} (the user clicked a labelled part of a 3D figure; main.py starts a short turn).
+figure_pick {part, figure, id, x, y} (the user clicked a labelled or named part of a 3D figure, or a named node of a
+real model; main.py starts a short turn), paper_save {id, title, text, markdown} (a paper card's Save as note),
+paper_closed {id}, paper_pinned {id, pinned}.
 
 Marks persist: no timeout (clear_after_s is ignored); they go when the user clears them (Clear pill, Esc, a card's
 red dot), Merope replaces them, or a new turn starts. The canvas is click-through except over cards, charts,
 notes and 3D figures (hover hit test each frame): drag those around, close a card, drag a figure to orbit it, wheel
-to zoom, double-click to reset. Why marks went away is logged to data/merope-fx.log.
+to zoom (or pinch), double-click to reset; a flick keeps it turning for a moment. Papers (fx_paper.py) and photos
+drag too; a paper scrolls, copies, saves as a note, pins (a pinned paper outlives the next turn's clear) and closes,
+and it follows the window it was drawn over (fx_owner.py). Why marks went away is logged to data/merope-fx.log.
 
 Spoken lines show as captions at the bottom of the screen, word by word (HeyClicky LiveCaption numbers, below);
 the companion cursor's bubble is only for short pointing labels and job updates.
@@ -59,7 +63,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QEasingCurve, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QAction, QBrush, QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QImage,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient,
                            QRegion)
@@ -75,6 +79,8 @@ from .fx_tasks import TaskRail
 from .fx_halo import Halo
 from . import fx_cursor
 from . import fx_board
+from . import fx_owner
+from . import fx_paper
 from .oshelp import IS_MAC, nowin_dll
 
 user32 = nowin_dll("user32")   # a stub off Windows: the macOS paths below go through merope.plat instead
@@ -1302,6 +1308,88 @@ class PhotoMark(Mark):
         p.restore()
 
 
+class PaperMark(Mark):
+    """Merope's paper (merope/fx_paper.py): written notes, steps and formulas on a dark card that stays. It writes in
+    across its line, scrolls when long, drags, pins, copies, saves as a note and closes; it hides while the window
+    it was drawn over (owner, merope/fx_owner.py) is minimised or covered and follows that window when it moves."""
+
+    FADE_S = 0.18
+
+    def __init__(self, at: QPointF, spec: dict, start, color, width, max_h, area: QRectF):
+        self.paper = fx_paper.Paper(spec, width, max_h, QColor(color).name())
+        self.pid = str(spec.get("id") or "")[:40]
+        super().__init__(start, self._dur(self.paper.chars))
+        self.c0 = 0                      # characters already written before this (an update keeps them)
+        self.color = QColor(color)
+        w, h = self.paper.w, self.paper.h
+        x = min(max(at.x(), area.left() + 12), area.right() - w - 12)
+        y = min(max(at.y(), area.top() + 12), area.bottom() - h - 12)
+        self.rect = QRectF(x, y, w, h)
+        self.user_pinned = False
+        self.owner = None                # fx_owner token of the window it belongs to (None: it stays on screen)
+        self.owner_rect = None
+        self.owner_hidden, self.vis_t = False, -10.0
+
+    @staticmethod
+    def _dur(chars):
+        return min(max(0.5 + 0.018 * chars, 0.7), 6.0)
+
+    def update(self, spec: dict, now):
+        """A later mark with the same id: new or longer text (written on from where it was), maybe a new title."""
+        old = self.paper
+        new = fx_paper.Paper({**spec, "title": spec.get("title") or old.title}, old.w, old.max_h, old.accent.name())
+        new.pinned, new.scroll, new.user_scrolled = old.pinned, old.scroll, old.user_scrolled
+        self.c0 = min(int(old.chars * self.written(now)), new.chars)
+        self.paper = new
+        self.start, self.dur = now, self._dur(max(new.chars - self.c0, 1))
+        self.rect.setHeight(new.h)
+
+    def written(self, now):
+        """Share of the text shown at now (0..1)."""
+        k = min(1.0, max(0.0, self.raw(now)))
+        return (self.c0 + (self.paper.chars - self.c0) * k) / self.paper.chars
+
+    def set_owner_hidden(self, hidden: bool, now):
+        if hidden != self.owner_hidden:
+            self.owner_hidden, self.vis_t = hidden, now
+            return True
+        return False
+
+    def vis_alpha(self, now):
+        k = min(1.0, max(0.0, (now - self.vis_t) / self.FADE_S))
+        return 1.0 - k if self.owner_hidden else k if self.vis_t > 0 else 1.0
+
+    def hit_part(self, q: QPointF):
+        if self.owner_hidden:
+            return None
+        return self.paper.hit(q - self.rect.topLeft())
+
+    def animating(self, now):
+        return self.erase_at is not None or now < self.end() + 0.05 or self.paper.flashing(now) or \
+            now - self.vis_t < self.FADE_S + 0.05
+
+    def bounds(self):
+        return self.rect.adjusted(-24, -24, 24, 34)
+
+    def paint(self, p, now, dpr):
+        if now < self.start - 1e-6 and not self.c0:
+            return
+        k = min(1.0, max(0.0, (now - self.start) / 0.3)) if not self.c0 else 1.0
+        a = self.erase_alpha(now) * EASE_OUT(k) * self.vis_alpha(now)
+        if a <= 0:
+            return
+        f = self.written(now)
+        self.paper.follow_writing(f)
+        r = QRectF(0, 0, self.rect.width(), self.rect.height())
+        p.save()
+        p.setOpacity(a)
+        p.translate(self.rect.x(), self.rect.y() + 8.0 * (1.0 - EASE_OUT(k)))
+        img, off = shadow_of(r, fx_paper.RADIUS, 10.0, 125, dpr, dy=6)
+        p.drawImage(off, img)
+        self.paper.paint(p, f, now)
+        p.restore()
+
+
 class ChartMark(Mark):
     """bar or line chart on a night panel, drawn progressively; the best value shines gold."""
 
@@ -1468,6 +1556,11 @@ class ChartMark(Mark):
 
 ORBIT_DEG_PER_DIP = 0.45   # dragging a figure: degrees of yaw / pitch per DIP of pointer travel
 ZOOM_STEP = 1.12           # one wheel notch zooms a figure by this much
+FLING_MIN = 60.0           # DIP/s: a release faster than this keeps the figure turning (inertia)
+FLING_MAX = 2400.0         # DIP/s cap
+FLING_STOP = 10.0          # DIP/s: the coast ends below this
+FLING_FRICTION = 3.2       # 1/s: exponential slow-down of the coast
+FLING_WINDOW = 0.09        # s of pointer samples before the release that set the fling speed
 
 try:
     GPU_FIG_FPS = max(10.0, min(120.0, float(os.environ.get("MEROPE_3D_FPS", "60"))))
@@ -1493,6 +1586,7 @@ class FigureMark(Mark):
         self.f_flag = ui_font(13, QFont.DemiBold)
         self.render_ms = 0.0
         self.dirty = False
+        self.fling_v = [0.0, 0.0]   # DIP/s the figure still turns at after a flick (decays: coast)
 
     def extend(self, spec: dict, now, line=None):
         self.fig.extend(spec, now - self.start, line=line)
@@ -1516,16 +1610,48 @@ class FigureMark(Mark):
         self.fig.zoom_by(ZOOM_STEP ** notches, (now or time.perf_counter()) - self.start)
         self.dirty = True
 
+    def zoom_factor(self, k, now=None):
+        """Pinch: zoom by the factor k (1.1 = 10 % closer)."""
+        if k > 0:
+            self.fig.zoom_by(float(k), (now or time.perf_counter()) - self.start)
+            self.dirty = True
+
     def reset_view(self, now=None):
+        self.fling_v = [0.0, 0.0]
         self.fig.reset_view((now or time.perf_counter()) - self.start)
         self.dirty = True
+
+    def fling(self, vx, vy):
+        """Let go while moving: keep turning at (vx, vy) DIP/s, slowing down (coast); a slow release just stops."""
+        sp = math.hypot(vx, vy)
+        if sp < FLING_MIN:
+            self.fling_v = [0.0, 0.0]
+            return False
+        k = min(1.0, FLING_MAX / sp)
+        self.fling_v = [vx * k, vy * k]
+        return True
+
+    def coasting(self):
+        return self.fling_v[0] != 0.0 or self.fling_v[1] != 0.0
+
+    def coast(self, dt, now=None):
+        """One frame of inertia: turn by v*dt, then slow down; stops below FLING_STOP."""
+        if not self.coasting() or dt <= 0:
+            return False
+        vx, vy = self.fling_v
+        self.orbit(vx * dt, vy * dt, now)
+        d = math.exp(-FLING_FRICTION * dt)
+        vx, vy = vx * d, vy * d
+        self.fling_v = [vx, vy] if math.hypot(vx, vy) >= FLING_STOP else [0.0, 0.0]
+        return True
 
     def pick(self, pt):
         """The labelled part at pt (canvas DIP, unshifted), or None: its label pill, else the nearest labelled part."""
         return fx3d.pick_label(getattr(self, "label_hits", []), getattr(self, "part_hits", []), pt)
 
     def animating(self, now):
-        return self.erase_at is not None or now < self.end() + 0.3 or self.fig.moving(now - self.start)
+        return self.erase_at is not None or now < self.end() + 0.3 or self.fig.moving(now - self.start) or \
+            self.coasting()
 
     def bounds(self):
         fm = QFontMetricsF(self.font)
@@ -1580,6 +1706,9 @@ class FigureMark(Mark):
         self.part_hits = [(text, (self.rect.left() + anchors[part.i][0], self.rect.top() + anchors[part.i][1]),
                            float(ext[part.i]) if part.i < len(ext) else 0.0)
                           for part, text in self.fig.labels() if part.i < len(anchors) and anchors[part.i]]
+        # named parts and a real model's named nodes (or Merope's "parts" for it): clickable without a label
+        self.part_hits += [(text, (self.rect.left() + x, self.rect.top() + y), r)
+                           for text, (x, y), r in fr.get("picks") or []]
         # stardust as each part lands
         for part in self.fig.parts:
             if part.i not in self.landed and self.fig.grow(part.i, t) >= 0.72 and part.i < len(anchors) \
@@ -1852,13 +1981,14 @@ def fade_beat(canvas, beat):
     if not beat:
         return 0
     ms = [m for m in canvas.marks if getattr(m, "beat", None) == str(beat) and not getattr(m, "keep", False)
-          and getattr(m, "kind", "") != "num"]
+          and getattr(m, "kind", "") != "num" and not getattr(m, "user_pinned", False)]
     return canvas._erase(ms, time.perf_counter(), f"beat {beat} faded (more than 3 beats live or the screen crowded)")
 
 
 def clear_keep_badges(canvas):
     """Op clear_keep: a walkthrough's next step - every piece goes except the numbered badges and keep:true ones."""
-    ms = [m for m in canvas.marks if getattr(m, "kind", "") != "num" and not getattr(m, "keep", False)]
+    ms = [m for m in canvas.marks if getattr(m, "kind", "") != "num" and not getattr(m, "keep", False)
+          and not getattr(m, "user_pinned", False)]
     return canvas._erase(ms, time.perf_counter(), "walkthrough: next step (badges kept)")
 
 
@@ -2249,7 +2379,9 @@ def screen_for(left, top, w, h):
 # Explaining pieces: they stay where they were drawn (never follow a page scroll, never "scrolled out of view"),
 # and so does everything drawn on a card ("in": its id). HeyClicky: "Cards and what is on them stay."
 PINNED_TYPES = {"card", "photo", "spotlight", "legend", "graph", "plot", "timeline", "flow", "steps", "figure", "chart", "note",
-                "button", "sketch", "svg"}
+                "button", "sketch", "svg", "paper"}
+PAPER_KINDS = {"paper_close", "paper_pin", "paper_copy", "paper_save"}
+OWNER_POLL_S = 0.25   # how often papers look at the window they belong to (fx_owner.state)
 CLOSE_HIT = 9.0    # DIP around a card's red title dot that closes it
 PICK_GAP = 1.2     # seconds between two figure_pick events (a double click resets the view instead)
 
@@ -2276,6 +2408,9 @@ class Canvas(QWidget):
         self.turn_shift = {}      # gid -> [box at drawing time, dx, dy]: how far its page scrolled this turn
         self._last_card = None
         self._last_pick = 0.0
+        self._clock = time.perf_counter   # tests drive the fling's pointer samples with their own clock
+        self._owner_t = 0.0
+        self._hover_paper = None
         self.marks: list = []
         self.dust = Dust()
         self.hl = Highlighter(self)
@@ -2552,6 +2687,32 @@ class Canvas(QWidget):
                 if mk.scaled is None:
                     print(f"[fx] photo not readable: {m.get('path')}", file=sys.stderr, flush=True)
                     return
+            elif t == "paper":   # written notes / steps / formulas on a card that stays (fx_paper.py)
+                pid = str(m.get("id") or "")
+                old = next((k for k in reversed(self.marks) if isinstance(k, PaperMark) and k.erase_at is None
+                            and pid and k.pid == pid), None) if pid else None
+                if old is not None:   # the same paper again (a later beat, or a replay over a pinned one)
+                    old.update(m, now)
+                    self._dirty = True
+                    self.last_draw = now
+                    return
+                w = float(m["w"]) / 1000 * self.width() if isinstance(m.get("w"), (int, float)) else None
+                h = float(m["h"]) / 1000 * self.height() if isinstance(m.get("h"), (int, float)) else \
+                    min(fx_paper.H_MAX, self.height() * 0.7)
+                if isinstance(m.get("x"), (int, float)) and isinstance(m.get("y"), (int, float)):
+                    x, y = self._xy(m["x"], m["y"])
+                else:
+                    x, y = self.width() * 0.64, self.height() * 0.14
+                color = QColor(m.get("color") or self.fx.color)
+                mk = PaperMark(QPointF(x, y), m, start, color if color.isValid() else QColor(self.fx.color),
+                               w, h, QRectF(self.rect()))
+                if m.get("window", True) is not False:
+                    try:
+                        mk.owner = fx_owner.capture(fx_owner.own_pids())
+                    except Exception:  # noqa: BLE001
+                        mk.owner = None
+                self.fx.buddy.fly_to(self.to_global((mk.rect.left() + 24, mk.rect.top() + 20)), label=None,
+                                     color=color.name())
             elif t == "chart":
                 x, y = self._xy(m["x"], m["y"])
                 w = float(m.get("w", 260)) / 1000 * self.width()
@@ -2653,9 +2814,11 @@ class Canvas(QWidget):
         return n
 
     def clear(self, by_user=False, why=None):
-        """Take every mark away: the user's Clear pill / Esc, a new turn (main.cancel), or Merope replacing them."""
+        """Take every mark away: the user's Clear pill / Esc, a new turn (main.cancel), or Merope replacing them.
+        A paper the user pinned stays: only its own close x takes it."""
         now = time.perf_counter()
-        self._erase(self.marks, now, why or ("the user cleared the drawing" if by_user else "clear (new turn / Esc)"))
+        self._erase([m for m in self.marks if not getattr(m, "user_pinned", False)], now,
+                    why or ("the user cleared the drawing" if by_user else "clear (new turn / Esc)"))
         self.next_free = 0.0
         self.colors.reset()
         self.turn_shift = {}
@@ -2755,6 +2918,12 @@ class Canvas(QWidget):
             self._hwnds_t, self._own_hwnds = now, self._own_windows()
         self._hover(now)
         self._follow(now)
+        if now - self._owner_t >= OWNER_POLL_S:
+            self._owner_t = now
+            self._owners(now)
+        for m in self.marks:   # a flicked figure keeps turning for a moment
+            if isinstance(m, FigureMark) and m.coasting() and self._press is None:
+                m.coast(dt)
         shifting = False
         for m in self.marks:
             if not (m.off[0].settled() and m.off[1].settled()):
@@ -2822,18 +2991,87 @@ class Canvas(QWidget):
         self._rest(anim or bool(live) or dusty or lit or self.hl.ptt or self._press is not None or shifting
                    or self._dirty or not self._prev_part.isEmpty() or self.follow.active and shifting)
 
+    # ---- drawings belong to their window (findings/16 §0 item 5) -----------------------------------------------
+    def _owners(self, now):
+        """Papers look at the window they were drawn over: hidden while it is minimised or covered, moved when it
+        moves, gone when it closes (a pinned paper stays and lets go of it)."""
+        for m in list(self.marks):
+            tok = getattr(m, "owner", None)
+            if tok is None or m.erase_at is not None:
+                continue
+            c = m.rect.center() + QPointF(m.off[0].x, m.off[1].x)
+            g = self.to_global((c.x(), c.y()))
+            pt = g if IS_MAC else to_physical(*g)
+            r0 = m.owner_rect
+            if r0 and not (r0[0] <= pt[0] < r0[0] + r0[2] and r0[1] <= pt[1] < r0[1] + r0[3]):
+                pt = None   # the user dragged it off its window: only minimising hides it then
+            try:
+                st = fx_owner.state(tok, pt)
+            except Exception:  # noqa: BLE001
+                continue
+            if not st.get("alive", True):
+                if getattr(m, "user_pinned", False):
+                    m.owner = None
+                    if m.set_owner_hidden(False, now):
+                        self._dirty = True
+                else:
+                    self._erase([m], now, "the window it belonged to closed")
+                continue
+            vis, r = bool(st.get("visible", True)), st.get("rect")
+            if vis and r:
+                if r0 and (r[0] != r0[0] or r[1] != r0[1]):
+                    s = 1.0 if IS_MAC else max(self.devicePixelRatio(), 1e-6)
+                    self.move_marks([m], (r[0] - r0[0]) / s, (r[1] - r0[1]) / s)
+                m.owner_rect = tuple(r)
+            if m.set_owner_hidden(not vis, now):
+                self._dirty = True
+                self.wake()
+
+    # ---- papers ----------------------------------------------------------------------------------------------
+    def paper_action(self, m, kind, now=None):
+        """A click on a paper's button: close, pin, copy, save as note."""
+        now = now or time.perf_counter()
+        pp = m.paper
+        if kind == "paper_close":
+            self._erase([m], now, f"the user closed paper {m.pid!r}")
+            emit({"event": "paper_closed", "id": m.pid})
+        elif kind == "paper_pin":
+            m.user_pinned = pp.pinned = not pp.pinned
+            m.keep = getattr(m, "keep", False) or m.user_pinned
+            emit({"event": "paper_pinned", "id": m.pid, "pinned": m.user_pinned})
+        elif kind == "paper_copy":
+            try:
+                QGuiApplication.clipboard().setText(pp.text())
+            except Exception:  # noqa: BLE001
+                pass
+            pp.flash[kind] = now
+        elif kind == "paper_save":
+            pp.flash[kind] = now
+            emit({"event": "paper_save", "id": m.pid, "title": pp.title, "text": pp.text(),
+                  "markdown": pp.markdown()})
+        self._dirty = True
+        self.update()
+        self.wake()
+
     # ---- the user's hands on the drawing (HeyClicky: click-through except its cards' and figures' hit regions) --
     def hit(self, pt, now=None):
         """What the canvas point pt (DIP) is on: (kind, mark) with kind "close" (a card's red dot), "move" (a card,
-        chart, note or a figure's title: drag it), "figure" (turn / zoom / pick), or None (click-through)."""
+        chart, note, photo, paper or a figure's title: drag it), "figure" (turn / zoom / pick), a paper's button
+        ("paper_close", "paper_pin", "paper_copy", "paper_save"), or None (click-through)."""
         now = now or time.perf_counter()
         x, y = float(pt[0]), float(pt[1])
         for m in reversed(self.marks):
-            if m.erase_at is not None or now < m.start:
+            if m.erase_at is not None or now < m.start or getattr(m, "owner_hidden", False):
                 continue
             ox, oy = m.off[0].x, m.off[1].x
             q = QPointF(x - ox, y - oy)
-            if isinstance(m, FigureMark):
+            if isinstance(m, PaperMark):
+                k = m.hit_part(q)
+                if k:
+                    return k, m
+            elif isinstance(m, PhotoMark) and m.scaled is not None and m.rect.contains(q):
+                return "move", m
+            elif isinstance(m, FigureMark):
                 if m.title_rect().contains(q):
                     return "move", m
                 if m.rect.contains(q):
@@ -2892,8 +3130,18 @@ class Canvas(QWidget):
             hot = self.hit(self.from_global(gx, gy), now)
         if (hot is None) != (self._hot is None) or (hot and self._hot and hot[0] != self._hot[0]):
             self.setCursor({"close": Qt.PointingHandCursor, "move": Qt.OpenHandCursor,
-                            "figure": Qt.SizeAllCursor}.get(hot[0], Qt.ArrowCursor) if hot else Qt.ArrowCursor)
+                            "figure": Qt.SizeAllCursor}.get(hot[0], Qt.PointingHandCursor if hot[0] in PAPER_KINDS
+                                                            else Qt.ArrowCursor) if hot else Qt.ArrowCursor)
         self._hot = hot
+        hp = hot[1] if hot and isinstance(hot[1], PaperMark) else None
+        hk = hot[0] if hp is not None and hot[0] in PAPER_KINDS else None
+        if self._hover_paper is not None and (self._hover_paper is not hp or self._hover_paper.paper.hover != hk):
+            self._hover_paper.paper.hover = None
+            self._dirty = True
+        if hp is not None and hp.paper.hover != hk:
+            hp.paper.hover = hk
+            self._dirty = True
+        self._hover_paper = hp
         through = hot is None
         self._beat = time.perf_counter()
         if through != self._through:
@@ -2913,7 +3161,10 @@ class Canvas(QWidget):
             return
         kind, m = h
         marks = self.card_group(m) if kind == "move" else [m]
-        self._press = dict(kind=kind, mark=m, marks=marks, p0=pt, last=pt, moved=False)
+        self._press = dict(kind=kind, mark=m, marks=marks, p0=pt, last=pt, moved=False,
+                           samples=[(self._clock(), pt[0], pt[1])])
+        if kind == "figure":
+            m.fling_v = [0.0, 0.0]   # a touch stops a coasting figure
         if kind == "move":
             self.setCursor(Qt.ClosedHandCursor)
 
@@ -2933,16 +3184,33 @@ class Canvas(QWidget):
             self.move_marks(pr["marks"], dx, dy)
         elif pr["kind"] == "figure":
             pr["mark"].orbit(dx, dy)
+            pr["samples"] = (pr["samples"] + [(self._clock(), pt[0], pt[1])])[-12:]
             self._dirty = True
             self.update()
+
+    def fling_speed(self, samples, t_release):
+        """(vx, vy) DIP/s from the pointer samples of the last FLING_WINDOW s; still when the pointer had stopped."""
+        if len(samples) < 2 or t_release - samples[-1][0] > 0.06:
+            return 0.0, 0.0
+        recent = [s for s in samples if s[0] >= t_release - FLING_WINDOW] or samples[-2:]
+        if len(recent) < 2:
+            recent = samples[-2:]
+        (t0, x0, y0), (t1, x1, y1) = recent[0], recent[-1]
+        dt = max(t1 - t0, 1e-3)
+        return (x1 - x0) / dt, (y1 - y0) / dt
 
     def mouseReleaseEvent(self, e):
         pr, self._press = self._press, None
         if pr is None or e.button() != Qt.LeftButton:
             return
         m = pr["mark"]
+        if pr["moved"] and pr["kind"] == "figure":
+            if m.fling(*self.fling_speed(pr["samples"], self._clock())):
+                self.wake()
         if not pr["moved"]:
-            if pr["kind"] == "close":
+            if pr["kind"] in PAPER_KINDS:
+                self.paper_action(m, pr["kind"])
+            elif pr["kind"] == "close":
                 self.close_card(m)
             elif pr["kind"] == "figure":
                 pt = pr["p0"]
@@ -2953,7 +3221,7 @@ class Canvas(QWidget):
                     c = self.to_global(pt)
                     self.dust.burst(pt[0], pt[1], n=14, speed=80, palette="star", ring=6)
                     emit({"event": "figure_pick", "part": part, "figure": m.fig.title or m.fig.id,
-                          "x": c[0], "y": c[1]})
+                          "id": m.fig.id, "x": c[0], "y": c[1]})
         self._hot = None   # re-evaluated next frame
         self.setCursor(Qt.ArrowCursor)
 
@@ -2967,14 +3235,35 @@ class Canvas(QWidget):
     def wheelEvent(self, e):
         h = self.hit(self._local(e))
         if h and h[0] == "figure":
-            n = e.angleDelta().y() / 120.0
+            n = e.angleDelta().y() / 120.0   # a precision touchpad's pinch arrives as Ctrl+wheel: the same zoom
             if n:
                 h[1].zoom(n)
                 self._dirty = True
                 self.update()
             e.accept()
             return
+        if h and isinstance(h[1], PaperMark):
+            px = e.pixelDelta().y()
+            dy = -float(px) if px else -e.angleDelta().y() / 120.0 * 48.0
+            if h[1].paper.scroll_by(dy):
+                self._dirty = True
+                self.update()
+            e.accept()
+            return
         e.ignore()
+
+    def event(self, e):
+        """A trackpad pinch (macOS native zoom gesture) over a figure zooms it."""
+        if e.type() == QEvent.NativeGesture and e.gestureType() == Qt.ZoomNativeGesture:
+            pos = e.position()
+            h = self.hit((float(pos.x()), float(pos.y())))
+            if h and h[0] == "figure":
+                h[1].zoom_factor(1.0 + float(e.value()))
+                self._dirty = True
+                self.update()
+                e.accept()
+                return True
+        return super().event(e)
 
     def paintEvent(self, ev):
         count_paint("Canvas")
@@ -4616,7 +4905,7 @@ class Fx(QObject):
         self.tasks = TaskRail(overlay_window(False), lambda w: native_setup(w, click_through=False),
                               panel_setup=panel_setup)   # the helpers dock + its chat panel (fx_tasks.py)
         FRAME_TIMERS.append(("tasks", self.tasks.timer))
-        self.halo = Halo(overlay_window(True), native_setup, lambda: self.color, IS_MAC)   # control halo (fx_halo.py)
+        self.halo = Halo(overlay_window(True), native_setup, lambda: self.color, IS_MAC, emit=emit)   # control halo (fx_halo.py)
         FRAME_TIMERS.append(("halo", self.halo.timer))
         self.tasks.on_glow = self.sound.glow   # soft chime exactly when a ring's completion glow fires
         self.tray = None

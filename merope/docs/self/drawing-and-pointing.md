@@ -84,3 +84,15 @@ For "do it for me" requests I can drive: one screenshot per step, one action (cl
 click shown first (0.7 s preview). It stops when done, after max steps (up to 20), on Esc, after 3 failures in a
 row, or when you move the mouse. It asks first unless the goal is ordinary in Auto mode; sign-ins, account
 settings, sending, deleting and payments get extra checks.
+
+- **Never-list:** I never drive terminals and shells, script editors, password managers, the system settings or my
+  own window. When a task needs one I don't give up: a "Your turn" card says which step to do, and I carry on from
+  the screen as it is afterwards.
+- **Sign-in, captcha and code screens** are handed to you the same way and never sent to the model; I pick up by
+  myself once they're gone.
+- **Going round in circles:** the same action 3 times, a screen that doesn't change after 3 tries, or going back
+  and forth, and I stop and ask: "I'll show you", "Try a different way" or "Stop".
+- **Taking over:** grab the mouse or keyboard and I pause ("You're leading — I'm watching"); after about 4 s of
+  stillness I save what you showed me and carry on.
+- **Walkthroughs move when you click:** in "show me how" walkthroughs I ring the real control; click it and the next
+  step comes by itself (after 2 minutes I say to take your time; after 10 I let it go). "Next" works too.

@@ -92,7 +92,8 @@
   "routines": [],
   "update": {
     "enabled": true,
-    "check_minutes": 30,
+    "check_minutes": 60,
+    "channel": "stable",
     "repo": "iwuvu/Merope",
     "branch": "main"
   },
@@ -100,7 +101,8 @@
     "enabled": false,
     "bots": [],
     "owner": null,
-    "notify": true
+    "notify": true,
+    "crash_reports": true
   },
   "whatsapp": {
     "bridge": "auto"
@@ -118,5 +120,20 @@
     "tap_to_talk": true,
     "tap_silence_s": 1.6,
     "tap_max_s": 60
+  },
+  "flags": {
+    "barge_in": true,
+    "live_approval": true,
+    "apppage": true,
+    "filler": true,
+    "backchannels": true
+  },
+  "meetings": {
+    "keep_audio": false,
+    "speak_answers": "headset",
+    "system_audio": true,
+    "your_name": "",
+    "window_s": 150,
+    "overlap_s": 30
   }
 }

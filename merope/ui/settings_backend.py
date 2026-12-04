@@ -453,11 +453,16 @@ class AboutBackend(QObject):
 
 
 def _log_path() -> Path:
+    """The log the running app writes: the newest of merope.log (started at login) and run.log (started from a
+    terminal), so a stale one-line merope.log never hides the live run.log."""
+    found = []
     for name in ("merope.log", "run.log"):
         p = DATA / name
-        if p.exists():
-            return p
-    return DATA / "merope.log"
+        try:
+            found.append((p.stat().st_mtime, p))
+        except OSError:
+            continue
+    return max(found)[1] if found else DATA / "merope.log"
 
 
 def _version() -> str:

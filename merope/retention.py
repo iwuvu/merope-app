@@ -7,8 +7,8 @@ Retention.draw instead of fx.draw. The rules, enforced here:
   - at most MAX_BEATS beats live: when a 4th beat draws, the oldest beat's marks fade (fx op fade_beat).
   - crowding: when live marks cover more than MAX_COVER of the monitor, the oldest beats fade until they don't
     (never the beat being drawn).
-Marks with "keep":true, num badges, and pinned board pieces (cards, figures, charts, notes, buttons and anything drawn
-"in" a card) are never faded by the caps: they are the picture being built, and fx keeps them pinned.
+Marks with "keep":true, num badges, and pinned board pieces (cards, figures, charts, notes, papers, buttons and anything
+drawn "in" a card) are never faded by the caps: they are the picture being built, and fx keeps them pinned.
 """
 import threading
 
@@ -16,7 +16,7 @@ MAX_BEATS = 3
 MAX_COVER = 0.35
 BADGES = frozenset({"num"})
 PINNED = frozenset({"card", "spotlight", "legend", "graph", "plot", "timeline", "flow", "steps", "figure", "chart",
-                    "note", "button", "sketch", "svg"})
+                    "note", "button", "sketch", "svg", "paper"})
 
 
 def _area(m: dict) -> float:

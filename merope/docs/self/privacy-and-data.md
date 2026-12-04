@@ -10,6 +10,10 @@ Where: Settings › Privacy & approvals › What Merope keeps [settings/privacy]
   Never), page text when the page reader is used, the highlight, relevant memories and a short profile.
 - Background jobs run through Claude Code on your plan and can use the web and your connected apps.
 - The HeyClicky watch fetches HeyClicky's public changelog page.
+- Connected apps: Gmail, Calendar, Drive, Docs and Sheets go straight from this PC to Google with your own sign-in;
+  other apps to their own servers. Only what a tool call needs is sent.
+- Telegram (when you set it up): your messages, my replies, /screen screenshots and approval questions.
+- Cloud speech recognition and ElevenLabs only when you added their keys.
 - Speech recognition (Whisper) and my voice (Kokoro or Windows) run locally. Microphone tests are never saved.
 - My windows are hidden from screenshots and recordings (also from my own screenshots) unless you turn on
   "Show in screen recordings".
@@ -18,11 +22,12 @@ Where: Settings › Privacy & approvals › What Merope keeps [settings/privacy]
 
 Where: Settings › Privacy & approvals › What Merope keeps › Data folder [settings/privacy]
 
-`%USERPROFILE%\rea-heyclicky\merope\data\` (open it with **Open**, or Help › Open the data folder):
+data\ inside my folder (data/ on a Mac; open it with **Open**, or Help › Open the data folder):
 
 | File or folder | What's in it |
 |---|---|
 | run.log | the console log of the running app (when started from a terminal with output saved there) |
+| crash.log, merope-fx.log | where a crash happened; the overlay's log |
 | merope.log | the log when I start at sign-in (Launch at login) |
 | chats\<id>.json | saved conversations (Chat history) |
 | memory.json | memories |
@@ -37,10 +42,16 @@ Where: Settings › Privacy & approvals › What Merope keeps › Data folder [s
 | workspace\ | my own scratch folder; relative paths in my file tools land here |
 | ui.json | window size and place |
 | integrations_catalog.json | optional extra apps for the Integrations list |
-| wake.json | (calling, when it lands) learned corrections and loudness baseline |
+| wake.json | (calling) learned corrections and loudness baseline |
+| skills\, demos\ | learned skills (with earlier versions) and recorded "watch me" / take-over demonstrations |
+| pending\ | results and "save this skill?" questions not delivered yet (kept across restarts) |
+| permits\ | one-use approvals for sends and Google Docs/Sheets changes (private; expire after 15 minutes) |
+| jobs\approval_rules.json | "Always" answers you gave a helper on a live approval card |
+| knowhow\, notes\ | lessons per app; revision-session notes |
+| telegram\, voice_cache\ | recent Telegram exchanges; my cached "mm" / "okay" clips |
 
 Outside data\: config.json (all settings, in my folder) and secrets.bin (API keys and app tokens, encrypted with
-Windows DPAPI so only your Windows account can read them).
+Windows DPAPI so only your Windows account can read them; on a Mac they are in your login Keychain).
 
 ## Deleting things
 

@@ -59,7 +59,7 @@ if [ "$SRC" != "$DEST" ]; then
 fi
 cd "$DEST" || fail "no $DEST"
 mkdir -p data models bin
-chmod +x scripts/*.sh scripts/*.command 2>/dev/null || true
+chmod +x scripts/*.sh scripts/*.command shell/mac/merope-shell 2>/dev/null || true   # the web shell (web_shell.py)
 done_ copy
 
 # ------------------------------------------------------------------------------------------------ python

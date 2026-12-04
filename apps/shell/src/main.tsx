@@ -5,7 +5,7 @@ import { App } from "./App";
 import { currentView } from "./lib/tauri";
 
 const view = currentView();
-if (view === "halo" || view === "pill" || view === "palette" || view === "onboarding") {
+if (view === "halo" || view === "pill" || view === "palette" || view === "onboarding" || view === "island" || view === "ask") {
   document.documentElement.classList.add("overlay");
 }
 

@@ -58,7 +58,7 @@ Page {
         { id: "jobs", icon: "jobs", title: "Background jobs",
           text: "Ask Merope to research or make something. It keeps working and checks in when it needs you." },
         { id: "routines", icon: "routine", title: "Routines",
-          text: "Ask for something on a schedule. Merope asks before the first run, and you can pause it under Jobs." },
+          text: "Ask for something on a schedule. Merope asks before the first run, and you can pause it in Settings › Routines." },
         { id: "memory", icon: "memory", title: "Memory",
           text: "Tell Merope what's worth keeping. Read, edit or forget any of it on the Memory page." },
         { id: "proactive", icon: "bolt", title: "Speaking up first",

@@ -99,3 +99,10 @@ A separate always-on-top card, "Merope needs your OK": the title, why I'm asking
 text or job) and "N more waiting" when several queue up. Buttons: the allow button (its label fits the action,
 e.g. **Allow** or **Start job**), **Always allow this** (never for passwords, payments, security, power or my own
 settings), **Not now (30 min)** for driving, typing and jobs, and **Don't allow**. Esc means no.
+
+A helper's question while she works (live approval) uses the same card: "Maia wants to use …" or "Celaeno wants to
+run a command" with the exact command or content, and **Allow once**, **Always** (that helper, that tool) and
+**Deny**. It never blocks me, several can wait at once, and no answer in 10 minutes means no. With Telegram
+approvals on, the same question goes to your phone (reply 1 or 2); the first answer wins.
+
+The "Keep running …?" card for a routine nobody reads, and "Your turn" cards (a step I hand to you) also come here.

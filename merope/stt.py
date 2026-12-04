@@ -63,8 +63,9 @@ class Transcriber:
                 break
             except Exception as e:  # noqa: BLE001
                 last = e
-                print(f"[stt] {name} on {dev} failed: {e}", flush=True)
+                print(f"[stt] [MER-E0201] {name} on {dev} failed: {e}", flush=True)
         if self.model is None:
+            print(f"[stt] [MER-E0202] no speech-to-text backend worked: {last}", flush=True)
             raise RuntimeError(f"no speech-to-text backend worked: {last}")
 
     def transcribe(self, audio: np.ndarray, initial_prompt: str | None = None) -> str:

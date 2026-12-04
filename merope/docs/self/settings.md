@@ -74,6 +74,27 @@ Display
 - **Show in taskbar**: a taskbar button while the window is open. `ui.show_in_taskbar`, default on.
 - **Reduce motion**: fades instead of springs and flights. `ui.reduce_motion`, default off.
 
+## Updates
+
+Where: Settings › General › Updates [settings/updates]
+
+- **Update myself automatically**: new versions install on their own (from the public release feed; each download
+  is checked against its sha256).
+- **Look for a new version**, **Load a downloaded update**, **Go back to the previous version**.
+
+## Telegram
+
+Where: Settings › Connections › Telegram [settings/telegram]
+
+Talk to me from your phone through your own Telegram bot (no server; this PC reads the bot).
+1. **Make Merope's bot** (@BotFather), 2. **Paste the token**, 3. **Connect**, 4. **Open the chat** and press Start:
+   that Telegram account becomes the only one I answer.
+- Text or a voice note is a quiet turn; /screen, /jobs, /stop, /update, /help.
+- **Tell me when a task finishes or needs me** (`telegram.notify`, on).
+- **Approve helpers from my phone when I'm away** (`telegram.approvals`, off): a helper's question also comes to
+  Telegram: reply 1 to allow, 2 to deny, within 10 minutes. The first answer, PC or phone, wins.
+- **Two computers**: each Merope has her own bot and name tag ("win:", "mac:"); put both bots in one group.
+
 ## Island & window
 
 Where: Settings › Look & cursor › Island & window [settings/appearance]
@@ -121,8 +142,10 @@ The speech language is on the Dictation page (`stt.language`).
 ## Settings that have no row
 
 Kept in config.json and changed by voice, by other pages or by hand:
-- `hotkeys.push_to_talk` (default `ctrl`), `hotkeys.stop` (`esc`), `hotkeys.dictation` (`f8`): Settings ›
-  Shortcuts writes them.
+- `hotkeys.push_to_talk` (default `right ctrl`), `hotkeys.stop` (`esc`), `hotkeys.dictation` (`f8`),
+  `hotkeys.quick_ask` (`ctrl+alt+space`, Mac `option+space`): Settings › Shortcuts writes them.
+- `proactive.brief` (true), `proactive.brief_after` ("06:00"): the morning brief. `jobs.live_approval` (true).
+- `voice.tap_to_talk`, `voice.barge_in`, `voice.first_sound`, `voice.backchannels`: rows on the Voice page.
 - `ptt_hold_delay_s` (0.2): Shortcuts › Hold before listening.
 - `permissions.overrides`: the "Always ask me first for" switches, and voice rules like "ask me first for deletes".
 - `tools.always_allow.<tool>`: what you chose "Always allow" for.

@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Merope shell windows: Halo, pill, palette, onboarding. Least privilege: no shell/fs access from the webview.",
-  "windows": ["halo", "pill", "palette", "onboarding"],
+  "description": "Merope shell windows: Halo, pill, palette, onboarding, and the hosted views island, ask, chat, voice (host.rs). Least privilege: no shell/fs access from the webview.",
+  "windows": ["halo", "pill", "palette", "onboarding", "island", "ask", "chat", "voice"],
   "permissions": [
     "core:default",
     "core:window:allow-set-ignore-cursor-events",

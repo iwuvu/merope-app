@@ -177,7 +177,7 @@ class MainHandler(unittest.TestCase):
                 asked.append(text)
         M.App._figure_pick(App(), {"event": "figure_pick", "part": "Ribosome", "figure": "Cell"})
         self.assertEqual(len(asked), 1)
-        self.assertIn("the user clicked Ribosome", asked[0])
+        self.assertIn("the user clicked: Ribosome", asked[0])
         M.App._figure_pick(App(), {"event": "figure_pick", "part": ""})
         self.assertEqual(len(asked), 1)
 

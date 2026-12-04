@@ -160,6 +160,13 @@ Item {
                     ctx.fillStyle = Qt.rgba(0.035, 0.047, 0.14, 0.85)
                     ctx.beginPath(); ctx.roundedRect(chx, chy, chw, chh, 6 * s, 6 * s); ctx.fill()
                     label(ctx, chx + 6 * s, chy + 14 * s, m.text || "chart", 10 * s, Theme.mist)
+                } else if (t === "paper") {   // her paper card (merope/fx_paper.py): a small dark card, its title
+                    var pax = px(m.x !== undefined ? m.x : 640), pay = py(m.y !== undefined ? m.y : 140)
+                    var paw = px(m.w || 190), pah = py(m.h || 260)
+                    ctx.fillStyle = Qt.rgba(0.067, 0.067, 0.075, 0.96)
+                    ctx.strokeStyle = Qt.rgba(1, 1, 1, 0.08); ctx.lineWidth = 1
+                    ctx.beginPath(); ctx.roundedRect(pax, pay, paw, pah, 6 * s, 6 * s); ctx.fill(); ctx.stroke()
+                    label(ctx, pax + 6 * s, pay + 14 * s, m.text || "notes", 10 * s, Theme.mist)
                 }
             }
         }

@@ -41,6 +41,21 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", str(s or "").lower()).strip("-")[:40] or "session"
 
 
+def save_paper(title: str, markdown: str, root: Path | None = None) -> Path:
+    """A paper card's "Save as note" (fx event paper_save): data/notes/papers/<date>-<title>.md, never overwriting."""
+    folder = Path(root or NOTES) / "papers"
+    folder.mkdir(parents=True, exist_ok=True)
+    base = f"{time.strftime('%Y-%m-%d')}-{_slug(title) if title else 'paper'}"
+    path, n = folder / f"{base}.md", 2
+    while path.exists():
+        path, n = folder / f"{base}-{n}.md", n + 1
+    body = str(markdown or "").strip() or f"# {title}"
+    tmp = path.with_suffix(".part")
+    tmp.write_text(body + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
 def _json_obj(text: str) -> dict:
     m = re.search(r"\{.*\}", str(text or ""), re.S)
     if not m:
@@ -235,6 +250,11 @@ def _who(app, name: str) -> str:
     return name[:30]
 
 
+def _meeting_on(app) -> bool:
+    meet = getattr(app, "meetings", None)
+    return bool(meet is not None and meet.on())
+
+
 def setup(app):
     notes = Notes(app)
     app.notes = notes
@@ -268,6 +288,10 @@ def setup(app):
     def stop_notes(args, ctx):
         s = notes.stop()
         if not s:
+            meet = getattr(app, "meetings", None)     # "stop notes" during a meeting (merope/meetings.py)
+            if meet is not None and meet.on():
+                meet.stop("user")
+                return "ok: stopped the meeting notes; the summary card follows. Say one short line."
             return "error: no notes session"
         note = Path(s["dir"]) / "note.md"
         app.log("sys", f"Revision notes saved: {note}")
@@ -291,8 +315,8 @@ def setup(app):
              enabled=lambda: notes.session is not None))
     reg(Tool("note_screenshot", "keep this turn's screenshot of the question in the revision notes",
              '{"question"?: str}', "safe", note_screenshot, enabled=lambda: notes.session is not None))
-    reg(Tool("stop_notes", "finish the revision notes and open them", '{"open"?: bool}', "safe", stop_notes,
-             enabled=lambda: notes.session is not None))
+    reg(Tool("stop_notes", "finish the revision notes and open them (or end the meeting notes)", '{"open"?: bool}',
+             "safe", stop_notes, enabled=lambda: notes.session is not None or _meeting_on(app)))
     app.add_prompt_extra(lambda: prompt_line(notes), dynamic=True)
 
     def after_turn(text, reply, shot):

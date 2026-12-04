@@ -26,6 +26,9 @@ pyobjc-framework-Quartz; sys_platform == "darwin"
 pyobjc-framework-ApplicationServices; sys_platform == "darwin"
 pyobjc-framework-Cocoa; sys_platform == "darwin"
 pyobjc-framework-AVFoundation; sys_platform == "darwin"
+# meeting notes: the call's sound (merope/meetings.py): WASAPI loopback on Windows, ScreenCaptureKit on a Mac
+soundcard; sys_platform == "win32"
+pyobjc-framework-ScreenCaptureKit; sys_platform == "darwin"
 # reading the words on screen so marks snap onto the text they name (merope/ocr.py, merope/marksnap.py)
 pyobjc-framework-Vision; sys_platform == "darwin"
 winrt-runtime; sys_platform == "win32"

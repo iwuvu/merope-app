@@ -225,3 +225,41 @@
   border: 1px solid #ffffff1f;
   border-radius: 8px;
 }
+
+/* ───── Merope's face (src/face/MeropeFace.tsx): a soft radial glow behind the Rive orb ───── */
+.merope-face-glow {
+  position: absolute;
+  inset: 16%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--face-color) 40%, transparent) 0%, transparent 70%);
+  pointer-events: none;
+  transition: opacity 300ms ease;
+}
+.merope-face[data-glow="dim"] .merope-face-glow {
+  opacity: 0.35;
+}
+.merope-face[data-glow="gold"] .merope-face-glow {
+  background: radial-gradient(circle, color-mix(in srgb, var(--merope-gold) 60%, transparent) 0%, transparent 70%);
+  animation: face-glow-pulse 1.6s ease-in-out infinite;
+}
+@keyframes face-glow-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+/* §7 look: a circular night container with a 1 px inner border. */
+.merope-orb-frame {
+  border-radius: 9999px;
+  background: radial-gradient(circle at 50% 40%, #151a44 0%, #111113 62%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+@media (prefers-reduced-motion: reduce) {
+  .merope-face-glow {
+    animation: none !important;
+    transition: none;
+  }
+}

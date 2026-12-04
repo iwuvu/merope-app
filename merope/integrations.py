@@ -133,7 +133,8 @@ DEFAULT_CATALOG = [
 # server: "py:<module>" (runs with Merope's Python) or "npx:<package>" (args may use {field} placeholders)
 GOOGLE_SETUP = [
     "Open the Google Cloud console (button below) and create a project (any name).",
-    "APIs & Services > Library: enable Gmail API, Google Calendar API and Google Drive API.",
+    "APIs & Services > Library: enable Gmail API, Google Calendar API, Google Drive API, Google Docs API and "
+    "Google Sheets API.",
     "OAuth consent screen: External, add your own address as a test user, then Publish app (In production) so "
     "the sign-in doesn't expire after 7 days. Google will warn it's unverified: that's your own app.",
     "Credentials > Create credentials > OAuth client ID > Desktop app. Copy the Client ID and Client secret here.",
@@ -141,8 +142,9 @@ GOOGLE_SETUP = [
 LOCAL_CATALOG = [
     _app("google", "Gmail & Google", "Email & calendar", "", "google",
          "https://console.cloud.google.com/apis/credentials",
-         "Your own Gmail, Google Calendar and Drive: search and read mail, write drafts, see and add events, "
-         "find and read files", server="py:merope.mcp_google", logo="gmail", setup_steps=GOOGLE_SETUP),
+         "Your own Gmail, Google Calendar, Drive, Docs and Sheets: search and read mail, write drafts, see and add "
+         "events, find and read files, write docs and fill in sheets", server="py:merope.mcp_google", logo="gmail",
+         setup_steps=GOOGLE_SETUP),
     _app("mail", "Email (any provider)", "Email & calendar", "", "setup",
          "https://myaccount.google.com/apppasswords",
          "Any mailbox over IMAP/SMTP with an app password: Gmail, Outlook, iCloud, Yahoo. Search, read, draft, send",
@@ -773,6 +775,16 @@ def google_sign_in(client_id: str, client_secret: str, scopes: list, http=http_r
     return token_record(j, {"token_endpoint": GOOGLE_TOKEN, "scope": " ".join(scopes)}, client, now())
 
 
+def google_missing_scopes(meta: dict) -> list:
+    """Scopes Merope's Google connector asks for that this sign-in didn't grant (an older sign-in from before
+    Docs/Sheets). Empty when the record doesn't list its scopes: then the tools find out from Google."""
+    granted = set(str((meta or {}).get("scope") or "").split())
+    if not granted:
+        return []
+    from .mcp_google import SCOPES
+    return [s for s in SCOPES if s.startswith("https://") and s not in granted]
+
+
 # --------------------------------------------------------------------------------------------- MCP test
 def _rpc_result(r: Response, want_id) -> dict:
     """A JSON-RPC response from a streamable HTTP reply: plain JSON or an SSE stream (data: lines)."""
@@ -961,6 +973,8 @@ class IntegrationManager:
             m = self.meta(iid)
             if m.get("expires_at") and m["expires_at"] <= self.now() and not m.get("refresh_token"):
                 return "expired"
+            if item.get("auth") == "google" and google_missing_scopes(m):
+                return "needs_more_access"
             return "connected"
 
     def row(self, iid) -> dict:

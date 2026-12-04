@@ -34,8 +34,8 @@ from .taptalk import TAP_HOLD_S  # noqa: E402
 
 PLUGINS = ["memory", "page_reader", "system_tools", "dictation", "drive", "browser_cdp", "jobs", "proactive",
            "companions", "highlighter", "extras", "heyclicky_watch", "skills", "soul", "wake",
-            "updater", "telegram", "connectors", "notetaker", "askuser", "capabilities", "knowhow", "progress", "teach",
-            "bargein", "taptalk", "filler", "guided"]
+            "updater", "telegram", "connectors", "notetaker", "meetings", "askuser", "capabilities", "knowhow", "progress", "teach",
+            "bargein", "taptalk", "filler", "guided", "selfknow", "web_shell"]
 
 
 # marks snapped to the UI control under them (HeyClicky: only `target`/`hover`; ring/box/highlight are drawn as given)
@@ -415,6 +415,8 @@ class App(UiHost):
             self.set_paused(bool(ev.get("paused", not self.paused)))
         elif ev.get("event") == "figure_pick":
             self._figure_pick(ev)
+        elif ev.get("event") == "paper_save":
+            self._paper_save(ev)
         for fn in list(self._fx_handlers):
             try:
                 fn(ev)
@@ -428,10 +430,25 @@ class App(UiHost):
         if not part or self.paused:
             return
         fig = " ".join(str(ev.get("figure") or "").split())[:60]
-        on = f" of the {fig} figure" if fig else " on the figure"
+        fid = " ".join(str(ev.get("id") or "").split())[:40]
+        on = f" on the {fig} figure" if fig else " on the figure"
+        point = f' The figure stays; to light that part, MARK {{"type":"figure","id":"{fid}","highlight":"{part}"}}.'             if fid else " The figure stays."
         self.last_activity = time.time()
-        self.ask(f"(the user clicked {part}{on}) Briefly explain the {part}: what it is and what it does here.",
-                 typed=False)
+        self.ask(f"(the user clicked: {part}{on}) Briefly explain the {part}: what it is and what it does here."
+                 + point, typed=False)
+
+    def _paper_save(self, ev: dict):
+        """A paper card's Save as note: the paper as Markdown in data/notes/papers/ (merope/notetaker.py)."""
+        from . import notetaker
+        title = " ".join(str(ev.get("title") or "Paper").split())[:70]
+        text = str(ev.get("markdown") or ev.get("text") or "")[:20000]
+        try:
+            path = notetaker.save_paper(title, text)
+        except OSError as e:
+            self.log("sys", f"Couldn't save the paper: {e}")
+            return None
+        self.log("sys", f"Saved \"{title}\" to your notes.")
+        return path
 
     def set_paused(self, paused: bool):
         self.paused = paused
@@ -1391,6 +1408,16 @@ def main():
                     help="run one typed turn without the microphone, then exit")
     args = ap.parse_args()
     if args.selftest is None:
+        try:   # check after update (merope/update_guard.py): a new build that failed twice goes back by itself
+            from . import update_guard
+            if update_guard.startup() == "rollback":
+                from . import restart
+                restart.restart_now()   # into the old code; the next start tells the user why
+                sys.exit(0)
+        except SystemExit:
+            raise
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
         from . import restart
         restart.claim_instance()     # one Merope at a time: takes over from any older one
     app = App(load_config(), need_mic=args.selftest is None)

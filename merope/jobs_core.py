@@ -249,6 +249,9 @@ def build_command(exe: str, prompt: str, *, model: str, folder: str, tools: list
     if live:
         from .live_approval import STDIO_ARGS
         cmd += STDIO_ARGS
+        if permission_mode != "bypassPermissions":   # Google Docs/Sheets writes always come to the card (a permit)
+            from .mcp_google import ask_rules
+            cmd += ["--settings", json.dumps({"permissions": {"ask": ask_rules()}}, separators=(",", ":"))]
     if resume:
         cmd += ["--resume", resume]
     cmd += ["--mcp-config", mcp_config, "--strict-mcp-config"] if mcp_config else ["--strict-mcp-config"]

@@ -613,7 +613,7 @@ def guide_tours(app) -> dict:
         ],
         "routines": [
             ("Ask for something on a schedule, like every weekday at nine.", [{"type": "note", "x": 380, "y": 320, "text": "every weekday at 9"}]),
-            ("I'll ask before the first run, and you can pause it under Jobs.", []),
+            ("I'll ask before the first run, and you can pause it in Settings › Routines.", []),
         ],
         "memory": [
             ("Tell me what's worth keeping, like that you prefer short answers.", [{"type": "note", "x": 380, "y": 320, "text": "remember: short answers"}]),

@@ -1097,6 +1097,8 @@ class Driver:
                 return False, why
             n += 1
             self.log.append(f"{step}. check failed: {why} -> retry {n}/{MAX_RETRIES}")
+            from . import errors
+            errors.log("MER-E0502", f"step {step}: {str(why)[:160]}", prefix="[drive]")
             self.rail(line=f"That didn't work ({why[:80]}). Trying again ({n}/{MAX_RETRIES}).")
             try:
                 self._retry_action(a, n)
@@ -1531,6 +1533,8 @@ class Driver:
                 self._rail_step("", "fail")
                 fails += 1
                 self.log.append(f"{step}. {a['action']} failed: {e}")
+                from . import errors
+                errors.log("MER-E0501", f"step {step} {a['action']}: {str(e)[:160]}", prefix="[drive]")
                 if fails >= MAX_FAILS:
                     return self._end(f"Gave up after {MAX_FAILS} failed actions in a row: {e}", "Failed")
                 continue

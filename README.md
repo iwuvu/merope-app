@@ -62,15 +62,16 @@ open scripts/run_mac.command     # or double-click it in Finder; it stands in fo
 
 | Do this | What happens |
 |---|---|
-| Hold **Right Ctrl**, talk, let go | Merope sees your screen, answers aloud, points and draws |
-| Hold Right Ctrl and **drag with the left mouse button** | Highlighter: your stroke and the text under it go with the question |
+| Hold **Right Ctrl** (Right Option on a Mac), talk, let go, or tap it once and just talk | Merope sees your screen, answers aloud, points and draws |
+| Keep holding the talk key and **move the pointer** over something (no mouse button) | Highlighter: your stroke and the text under it go with the question |
+| **Ctrl+Alt+Space** (Option+Space on a Mac) in any app | The Ask Merope bar: type a question from anywhere |
 | Hold **F8**, talk, let go (double-tap F8 = hands-free) | Dictation: cleaned-up text is pasted into the field you're typing in |
 | **Esc** | Stop speaking, erase drawings, stop a drive or a turn |
 | Click the **notch** (the small bar at the top) or the tray star | The Merope window: Chat, Jobs, Memory, Settings, Help (Esc hides it) |
 | Hover the notch | Dock: recent answers and background jobs fanned out |
 | "Do this in the background…" | A background job on your Claude subscription (asks first) |
 
-Keys are configurable in Settings > General. The window is hidden from screenshots and recordings unless you turn on "Show in screen recordings" (or set `MEROPE_UI_CAPTURABLE=1`).
+Keys are configurable in Settings > Shortcuts. The window is hidden from screenshots and recordings unless you turn on "Show in screen recordings" (or set `MEROPE_UI_CAPTURABLE=1`).
 
 ## What it can do
 

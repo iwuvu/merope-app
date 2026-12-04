@@ -39,13 +39,16 @@ Where: Settings › Helpers & routines › Routines [settings/routines]
 
 - **New routine** (top right or in the empty state): Title, "What the job does each time", When: **Every** N
   minutes or **Daily at** HH:MM (24-hour). **Add routine**. You OK it once; after that each run starts a job
-  without asking, and it pauses after 3 failed runs in a row.
+  without asking, and it pauses after 3 failed runs in a row. Weekdays, cron lines, time zones and watches ("when
+  this page changes") are set by asking me ("every weekday at 8, …"); see jobs-and-agents › Routines.
 - **Your routines**: title, schedule ("Daily at 07:30", "Every 3 hours"), last run, and a chip: Next …, Running
   now, Needs your OK (with **Approve**), Off, Last run failed, Paused after 3 failed runs. Buttons: **Run now**,
   **Pause** / **Resume**, **Delete** (asks "Delete this routine?").
 - I check every 30 seconds; a routine waits while its last job is still running. Routines only run while I'm
   open. Without Claude Code a note says they need the CLI.
-- Stored in config `routines` [{id, title, task, every_minutes | at, enabled, approved, failures, last_run}].
+- A routine nobody reads (its last 3 results unopened) gets one "Keep running?" card; no pauses it.
+- Stored in config `routines` [{id, title, task, every_minutes | at | days | cron, tz, watch, enabled, approved,
+  failures, last_run}]; run history and watch state in the routine log.
 
 ## Integrations
 

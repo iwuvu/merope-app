@@ -43,7 +43,7 @@ async function openLive(ep: Endpoint): Promise<Transport | null> {
     await t.opened;
     const probe = new RpcClient(t, { timeoutMs: 2000 });
     // The first message must be sys.hello with the per-launch token.
-    await probe.request("sys.hello", { protocol_version: PROTOCOL_VERSION, role: "shell", caps: ["halo", "pill", "palette", "onboarding"], ...(ep.token ? { token: ep.token } : {}) });
+    await probe.request("sys.hello", { protocol_version: PROTOCOL_VERSION, role: "shell", caps: ["halo", "pill", "palette", "onboarding", "face", "chat", "approval"], ...(ep.token ? { token: ep.token } : {}) });
     probe.dispose();
     return t;
   } catch (e) {

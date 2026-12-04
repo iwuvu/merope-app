@@ -377,7 +377,7 @@ class Speaker:
             except Exception as e:  # noqa: BLE001 - no key / quota / offline: Edge or Kokoro says this line
                 words.clear()
                 if self.eleven_ok:
-                    print(f"[tts] elevenlabs unavailable ({e}); using the free voice", flush=True)
+                    print(f"[tts] [MER-E0301] elevenlabs unavailable ({e}); using the free voice", flush=True)
                 self.eleven_ok = False
             if not alive():
                 return None
@@ -388,7 +388,8 @@ class Speaker:
                 self.edge_ok = True
             except Exception as e:  # noqa: BLE001 - offline or the service hiccuped: Kokoro says this line
                 if self.edge_ok:
-                    print(f"[tts] edge voice unavailable ({type(e).__name__}: {e}); using kokoro", flush=True)
+                    print(f"[tts] [MER-E0302] edge voice unavailable ({type(e).__name__}: {e}); using kokoro",
+                          flush=True)
                 self.edge_ok = False
             if not alive():
                 return None
@@ -403,6 +404,8 @@ class Speaker:
                         audio = self.kokoro.create(text, voice=self.voice, speed=self.speed, lang=lang_for(self.voice))
                     except Exception as e2:  # noqa: BLE001
                         print(f"[tts] {e2}", flush=True)
+        if audio is None and alive() and str(text or "").strip() and not getattr(self, "_sapi", None):
+            print("[tts] [MER-E0303] no voice engine could say this line", flush=True)
         return audio
 
     def _synth_one(self, item):

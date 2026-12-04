@@ -6,6 +6,11 @@ capture through fx.native_setup like the other overlay windows.
 
     {"op":"halo","on":true,"rect":[x,y,w,h]|null,"label":str,"step":int}    rect in physical px
     {"op":"halo","on":false}
+    {"op":"halo","on":true,"mode":"rec","label":str}   meeting notes (merope/meetings.py): only a small recording pill
+                                                       at the top centre (red dot, label, a Stop button that sends
+                                                       the event {"event": "meeting_stop"}); no border. It is its own
+                                                       window, so a drive's halo can come and go while it stays.
+    {"op":"halo","on":false,"mode":"rec"}              hides the recording pill (a plain "off" leaves it alone)
 """
 import math
 import time
@@ -20,6 +25,9 @@ PULSE_S = 2.4        # one breath
 PILL_H = 26
 PILL_BG = (17, 17, 19, 236)    # #111113
 FRAME_MS = 33
+REC_FRAME_MS = 250          # the recording pill stays up a whole meeting: a slow breath is enough
+REC_DOT = (255, 77, 79)
+REC_STOP = "Stop"
 
 
 def pill_text(label: str = "", step: int = 0) -> str:
@@ -58,8 +66,10 @@ def to_logical(rect, screens, mac=False):
 
 
 class Halo(QWidget):
-    def __init__(self, flags, native_setup, color=lambda: QColor("#9DB8FF"), mac=False):
+    def __init__(self, flags, native_setup, color=lambda: QColor("#9DB8FF"), mac=False, emit=None):
         super().__init__(None, flags)
+        self._emit = emit
+        self.rec = None              # RecPill, made on first use
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self._native = native_setup
@@ -79,6 +89,14 @@ class Halo(QWidget):
 
     # ---- commands
     def apply(self, cmd: dict):
+        if cmd.get("mode") == "rec":
+            if self.rec is None:
+                self.rec = RecPill(self._native, self._emit)
+            if cmd.get("on"):
+                self.rec.show_label(str(cmd.get("label") or ""))
+            else:
+                self.rec.off()
+            return
         if not cmd.get("on"):
             self.off()
             return
@@ -159,4 +177,92 @@ class Halo(QWidget):
         p.drawEllipse(QRectF(pill.left() + 10, pill.center().y() - 3, 6, 6))
         p.setPen(QColor(236, 236, 240))
         p.drawText(pill.adjusted(20, 0, -6, 0), Qt.AlignVCenter | Qt.AlignHCenter, t)
+        p.end()
+
+
+class RecPill(QWidget):
+    """The meeting-notes pill: red breathing dot, "Taking meeting notes", a Stop button. Takes clicks (only this
+    small window), never the keyboard focus; hidden from capture like the rest of the overlay."""
+    H = 30
+    PAD = 12
+
+    def __init__(self, native_setup, emit=None):
+        flags = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus
+        super().__init__(None, flags)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self._native = native_setup
+        self._emit = emit
+        self.label = ""
+        self.on = False
+        self.t0 = time.perf_counter()
+        self.font = QFont("Segoe UI Variable Text")
+        self.font.setPixelSize(12)
+        self.font.setWeight(QFont.DemiBold)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.update)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def show_label(self, label: str):
+        self.label = label or "Taking notes"
+        fm = QFontMetricsF(self.font)
+        w = int(fm.horizontalAdvance(self.label) + fm.horizontalAdvance(REC_STOP) + 3 * self.PAD + 34)
+        scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        g = scr.geometry()
+        self.setGeometry(g.center().x() - w // 2, g.top() + 10, w, self.H)
+        if not self.on:
+            self.t0 = time.perf_counter()
+        self.on = True
+        if not self.isVisible():
+            self.show()
+            try:
+                self._native(self, click_through=False)   # takes the click on Stop
+            except TypeError:
+                self._native(self)
+        if not self.timer.isActive():
+            self.timer.start(REC_FRAME_MS)
+        self.update()
+
+    def off(self):
+        self.on = False
+        self.timer.stop()
+        if self.isVisible():
+            self.hide()
+
+    def stop_rect(self) -> QRectF:
+        fm = QFontMetricsF(self.font)
+        w = fm.horizontalAdvance(REC_STOP) + 18
+        return QRectF(self.width() - w - 4, 4, w, self.H - 8)
+
+    def mousePressEvent(self, e):
+        pos = e.position() if hasattr(e, "position") else e.pos()
+        if self.stop_rect().contains(pos) and self._emit is not None:
+            self._emit({"event": "meeting_stop"})
+        e.accept()
+
+    def paintEvent(self, _e):
+        if not self.on:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        breath = 0.5 + 0.5 * math.sin((time.perf_counter() - self.t0) * 2 * math.pi / PULSE_S)
+        r = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
+        p.setPen(QPen(QColor(255, 255, 255, 20), 1.0))
+        p.setBrush(QColor(*PILL_BG))
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        dot = QColor(*REC_DOT)
+        dot.setAlpha(int(160 + 95 * breath))
+        p.setPen(Qt.NoPen)
+        p.setBrush(dot)
+        p.drawEllipse(QRectF(self.PAD, r.center().y() - 4, 8, 8))
+        p.setFont(self.font)
+        p.setPen(QColor(236, 236, 240))
+        sr = self.stop_rect()
+        p.drawText(QRectF(self.PAD + 16, 0, sr.left() - self.PAD - 20, self.height()), Qt.AlignVCenter | Qt.AlignLeft,
+                   self.label)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 28))
+        p.drawRoundedRect(sr, sr.height() / 2, sr.height() / 2)
+        p.setPen(QColor(236, 236, 240))
+        p.drawText(sr, Qt.AlignCenter, REC_STOP)
         p.end()

@@ -4,6 +4,22 @@ Plain-language notes on what changed. Newest first. "In progress" items are bein
 
 ---
 
+## v1.6.3 · Dec 4, 2026: Merope comes alive
+
+**New**
+- **A living face.** Merope is now a small glowing orb with eyes that listens, thinks, talks, hops when she needs you, and ticks when she's done. Her sisters are the same face in their own colours, in a dock under hers (names on hover). It runs in her new window shell, which now ships with her; the old windows stay as a backup.
+- **A narrow chat and a voice view.** Messages from each sister carry her face, approvals show as one card (Allow once, Always, Deny), and a soft voice orb moves with her voice and yours.
+- **Meeting notes.** "Take notes of this meeting" asks you first, then keeps rolling notes of your mic and the call in your meetings folder. Call her by name for a quiet answer. Esc no longer stops the notes; "stop notes" does.
+- **3D models you can handle.** Turn, flick and zoom them, and click a part to have her explain it. Her notes become a card you can drag, pin, copy or save, and it stays with its window.
+- **Google Docs and Sheets.** She reads, writes and fills them in with your own Google sign-in, and shows you exactly what she'll write first.
+- **She can answer questions about herself** and open the right settings page.
+
+**Safer**
+- **Safer updates.** This PC gets new versions first on a beta channel; a bad update rolls itself back; she never restarts during a call, a task or an approval; and a crash sends one line to your phone.
+- Risky features can be switched off without a new version.
+
+---
+
 ## v1.6.2 · Dec 4, 2026: The sisters work as a team, and she remembers better
 
 **New**

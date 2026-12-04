@@ -2,6 +2,33 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "1.6.3",
+      "date": "2026-12-04",
+      "summary": "Merope has a living face, meeting notes with your consent, 3D models you can turn and click, Google Docs and Sheets, and safer updates.",
+      "permissions": [
+        "Microphone and system sound, only while meeting notes run",
+        "Google sign-in again, for Docs and Sheets"
+      ],
+      "try_this_now": [
+        {
+          "label": "Take meeting notes",
+          "prompt": "Take notes of this meeting.",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Show me a 3D heart",
+          "prompt": "Show me a 3D heart and let me turn it.",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Ask about Merope",
+          "prompt": "How do I change your voice?",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
       "version": "1.6.2",
       "date": "2026-12-04",
       "summary": "Sisters work as a team, memory has a profile and a nightly tidy you approve, photos and Replay in answers.",

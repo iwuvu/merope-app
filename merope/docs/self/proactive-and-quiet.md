@@ -10,6 +10,20 @@ you're back: a short spoken hello and a small "good morning" flourish. Settings 
 
 Where: Settings › General › Proactive › Morning greeting [settings/general]
 
+## Morning brief: what needs you
+
+Once a day, at your first keyboard or mouse activity after 06:00 (never in quiet hours, a call, a full-screen app or
+mid-answer), I say at most three sentences and show a small "What needs you" card:
+- approvals a helper is waiting on, and helpers' questions;
+- routines that failed, can't look at their source, or were paused;
+- routine results you haven't opened or heard;
+- the rest of today's calendar, when Google is connected.
+An item leaves the card only when it's resolved (answered, opened, ran fine again), never because time passed.
+Config `proactive.brief` (on) and `proactive.brief_after` ("06:00"). With nothing waiting: "Nothing needs you right
+now."
+
+Where: Settings › General › Proactive [settings/general]
+
 ## Meeting countdowns
 
 Paste a private iCal (.ics) link into Settings › General › Calendar feed (`proactive.ics_url`). I fetch it every

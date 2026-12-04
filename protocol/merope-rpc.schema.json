@@ -3,7 +3,7 @@
   "$id": "https://merope.local/protocol/merope-rpc.schema.json",
   "title": "Merope RPC",
   "description": "JSON-RPC 2.0 contract between Shell (Tauri), Orchestrator (Python) and Motor (Rust). Single source of truth: Python/TS/Rust types are generated from this file. See docs/adr/0001-architecture-and-oss-map.md.",
-  "x-protocol-version": "1.0.0",
+  "x-protocol-version": "1.1.0",
   "oneOf": [
     {
       "$ref": "#/$defs/Request"
@@ -351,7 +351,10 @@
             "preflight.run",
             "task.abort",
             "record.start",
-            "record.stop"
+            "record.stop",
+            "approval.answer",
+            "ask.send",
+            "face.hello"
           ]
         }
       },
@@ -827,6 +830,60 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "approval.answer"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.approval.answer"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ask.send"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.ask.send"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "face.hello"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.face.hello"
+              }
+            }
+          }
         }
       ]
     },
@@ -846,7 +903,11 @@
             "task.finished",
             "gate.confirm_request",
             "tier.verified",
-            "halo.state"
+            "halo.state",
+            "face.state",
+            "chat.message",
+            "approval.request",
+            "approval.closed"
           ]
         }
       },
@@ -1037,6 +1098,82 @@
             "properties": {
               "params": {
                 "$ref": "#/$defs/e.halo.state"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "face.state"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.face.state"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "chat.message"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.chat.message"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "approval.request"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.approval.request"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "approval.closed"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.approval.closed"
               }
             }
           }
@@ -1842,6 +1979,228 @@
           "type": "string"
         }
       },
+      "additionalProperties": false
+    },
+    "FaceState": {
+      "description": "Merope's one state machine (CLAUDE.md §7, ADR-004). Every surface renders the same value.",
+      "enum": [
+        "idle",
+        "listening",
+        "thinking",
+        "speaking",
+        "working",
+        "waiting_for_you",
+        "done",
+        "error",
+        "sleeping"
+      ]
+    },
+    "FaceJob": {
+      "type": "object",
+      "required": [
+        "id",
+        "sister",
+        "title",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sister": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "working",
+            "needs_you",
+            "done",
+            "failed",
+            "stopped"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.face.state": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "description": "Orch -> shell, at most 30 Hz and only on change (merope/face_bus.py). Sent once on connect, then deltas are never partial: every message is the whole current face.",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/FaceState"
+        },
+        "sister": {
+          "type": "string",
+          "description": "The sister (companion or job agent key) the state is about; absent = Merope."
+        },
+        "mic": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Microphone level while listening (RMS, 0..1)."
+        },
+        "amp": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Speaker output level while speaking (RMS, 0..1)."
+        },
+        "cursor": {
+          "type": "object",
+          "required": [
+            "x",
+            "y"
+          ],
+          "description": "Pointer position as 0..1 of the screen it is on; sent only while a shell view window is visible.",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "word": {
+          "type": "string",
+          "description": "The word being spoken now (TTS word timings)."
+        },
+        "jobs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FaceJob"
+          },
+          "description": "Background jobs not yet finished (plus ones finished in the last minute)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.chat.message": {
+      "type": "object",
+      "required": [
+        "id",
+        "role",
+        "text",
+        "done"
+      ],
+      "description": "Orch -> shell: a chat line. Streaming: the same id is sent again with the grown text; done=true closes it.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant",
+            "sister"
+          ]
+        },
+        "sister": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.approval.request": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "exact",
+        "can_always"
+      ],
+      "description": "Orch -> shell: a consent card is open (the same card as the QML Consent window and Telegram). Answer with approval.answer.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "exact": {
+          "type": "string",
+          "description": "Exactly what will run or be sent, shown verbatim."
+        },
+        "can_always": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.approval.closed": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "description": "Orch -> shell: the card was answered (anywhere: shell, QML, phone, timeout); remove it.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.approval.answer": {
+      "type": "object",
+      "required": [
+        "id",
+        "verdict"
+      ],
+      "description": "Shell -> orch. First answer wins; result {ok:false} when the card was already answered.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "allow_once",
+            "always",
+            "deny"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.ask.send": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "description": "Shell -> orch: the same path as the chat composer and the Ask bar (app.ask).",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.face.hello": {
+      "type": "object",
+      "description": "Shell -> orch: send the current face.state (and open approval cards) now.",
+      "properties": {},
       "additionalProperties": false
     }
   }

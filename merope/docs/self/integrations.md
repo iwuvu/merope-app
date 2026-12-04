@@ -28,10 +28,29 @@ Left out on purpose (their sign-in needs a pre-registered client): Asana, HubSpo
 servers that only speak SSE. Add those as a custom connector with the server URL and an API token, or through a
 hosted catalog.
 
+## Google: Gmail, Calendar, Drive, Docs and Sheets
+
+Where: Settings › Connections › Integrations › Gmail & Google [settings/integrations]
+
+My own Google connector runs on this PC with your own Google Cloud OAuth client (a Desktop app you create once; the
+setup card lists the steps: enable the Gmail, Calendar, Drive, Docs and Sheets APIs, publish the consent screen,
+paste the client id and secret). Sign-ins stay in secrets.bin. Tools:
+- Gmail: search, read, write a draft, send a draft (only when you asked to send), mark read.
+- Calendar: upcoming events, add an event. Drive: find and read files (Docs as text, Sheets as CSV).
+- Docs: create a doc (markdown becomes real headings, bullet and numbered lists, bold and italic), read a doc,
+  append to a doc, replace text. Sheets: read cells, append rows, update cells, create a sheet. A doc or sheet link
+  works wherever an id is asked for.
+
+Every Docs or Sheets change shows you exactly what will be written, and your OK works once, for exactly that
+content (a changed text needs a new OK; the same change twice in a few minutes asks again).
+
+Connected before Docs and Sheets were added? The row says **Sign in again for Docs & Sheets**: press **Sign in
+again**, and tick Docs and Sheets on Google's page. Gmail, Calendar and Drive keep working until you do.
+
 ## Status chips and fixes
 
 - **Connected**: working.
-- **Needs sign-in** or **Token expired**: click to sign in again. I refresh tokens on my own every minute when
+- **Needs sign-in**, **Token expired** or **Sign in again for Docs & Sheets**: click to sign in again. I refresh tokens on my own every minute when
   they expire within 5 minutes.
 - **Error**: the detail line says what failed (for example DiscoveryFailed, RegistrationFailed, StateMismatch,
   AuthorizationDenied, TokenExchangeFailed, TimedOut, Cancelled, RefreshFailed).
@@ -56,6 +75,7 @@ Node.js; downloads on first use). A custom connector with the same name as an ap
 
 ## Good to know
 
-- Integrations are for background jobs (and routines). My quick spoken answers don't call them.
+- Background jobs and routines get every connected app. In a spoken or typed turn I can call a connected tool
+  directly too (`use_api`): reads run at once, anything that sends, writes or deletes shows a card first.
 - A job keeps the token it started with, so a very long job can lose access when a token expires mid-run.
 - Every new tool in an app still follows the permission rules of the job (Claude Code's auto mode by default).

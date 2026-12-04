@@ -1,10 +1,12 @@
 # How to talk to me
 
-All the ways to ask Merope something: hold Ctrl, call her by name, type, dictate, highlight.
+All the ways to ask Merope something: hold or tap the talk key, the Ask Merope bar, call her by name, type,
+dictate, highlight.
 
-## Hold Ctrl and talk (push to talk)
+## Hold the talk key and talk (push to talk)
 
-Hold **Ctrl** (either Ctrl key) on its own, talk, and let go. I take a screenshot of the monitor your pointer is
+Hold the talk key (**Right Ctrl** by default; Settings › Shortcuts can make it either Ctrl or any key) on its
+own, talk, and let go. I take a screenshot of the monitor your pointer is
 on, transcribe what you said with Whisper, and answer out loud while I point and draw.
 
 - Ctrl is also used for shortcuts, so I only start listening after Ctrl has been held alone for a moment
@@ -15,6 +17,40 @@ on, transcribe what you said with Whisper, and answer out loud while I point and
 
 Where: Settings › Shortcuts › Push to talk [settings/shortcuts]
 Where: Settings › Shortcuts › Hold before listening [settings/shortcuts]
+
+On a Mac the talk key is Right Option by default (Macs have no right Control), and shortcuts are single keys.
+
+## Tap to talk
+
+Tap the talk key once (or the chat's mic) and just talk: I send when you stop talking (about 1.6 s of quiet), when
+you tap again, or after 60 s. Holding the key still works exactly as before. A press shorter than 0.35 s counts as
+a tap, on Windows and Mac. Turn it off in Settings › Voice & listening › Voice › Tap to talk (`voice.tap_to_talk`,
+on; `voice.tap_silence_s` 1.6, `voice.tap_max_s` 60).
+
+Where: Settings › Voice & listening › Voice › Tap to talk [settings/voice]
+
+## Ask Merope bar (from any app)
+
+Press Ctrl+Alt+Space on Windows or Option+Space on a Mac in any app: a small bar floats at the top of the screen
+under your pointer. Type and press Enter: it goes to me exactly like the chat box, and the bar hides. Esc or a click
+elsewhere closes it, and focus goes back to the app you were in. The tray's "Ask Merope…" opens it too. Change the
+key in Settings › Shortcuts › Ask Merope (`hotkeys.quick_ask`).
+
+Where: Settings › Shortcuts › Ask Merope [settings/shortcuts]
+
+## Talking over me, and the quick "mm"
+
+- Start talking while I speak and I stop to listen, and I know which part you didn't hear. Settings › Voice &
+  listening › Voice › Stop when I talk over her (`voice.barge_in`, on; off by itself with Bluetooth hands-free
+  mics, whose speaker and mic share one channel).
+- While I think, a quick "mm", "okay" or "hmm, let me see" in my own voice (`voice.first_sound`, on). It's skipped
+  when the real answer is ready within about 0.6 s.
+- Little "mhm"s in your long pauses, at most every 8 s, only with the open mic or a long hold
+  (`voice.backchannels`, off). Best with headphones.
+- When a helper takes a job you hear "Electra's on the flight prices" and a soft tone; the result comes later as a
+  short aside and is never lost, even after a restart.
+
+Where: Settings › Voice & listening › Voice › Stop when I talk over her [settings/voice]
 
 ## Highlight to ask
 

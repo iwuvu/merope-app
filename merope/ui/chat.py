@@ -121,6 +121,8 @@ def normalize_marks(marks) -> list[dict]:
             except (TypeError, ValueError):
                 pass
         t = m.get("text") or m.get("title") or m.get("label") or m.get("caption")
+        if d["type"] == "paper":   # a paper card is named by its title, not its whole text
+            t = m.get("title") or (str(m.get("text") or "").strip().splitlines() or [""])[0]
         if t:
             d["text"] = str(t)[:60]
         if d["type"] == "photo" and m.get("file"):   # the picture itself (data/photos/<file>)

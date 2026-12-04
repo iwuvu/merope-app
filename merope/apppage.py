@@ -706,8 +706,12 @@ def manager(app) -> AppPages | None:
     got = getattr(app, "apppages", None)
     if got is not None:
         return got
-    cfg = (getattr(app, "cfg", None) or {}).get("apppage") or {}
+    full = getattr(app, "cfg", None) or {}
+    cfg = full.get("apppage") or {}
     if not cfg.get("enabled"):
+        return None
+    from . import flags
+    if not flags.on(full, "apppage"):      # kill switch: flags.apppage false turns the route off without a release
         return None
     got = AppPages(cfg)
     try:

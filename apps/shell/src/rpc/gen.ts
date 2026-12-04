@@ -1,6 +1,6 @@
 /* eslint-disable */
 /**
- * GENERATED from protocol/merope-rpc.schema.json (x-protocol-version 1.0.0).
+ * GENERATED from protocol/merope-rpc.schema.json (x-protocol-version 1.1.0).
  * Do not edit by hand. Regenerate with: corepack pnpm --filter @merope/shell proto
  */
 
@@ -56,7 +56,10 @@ export type MethodParams = {
     | "preflight.run"
     | "task.abort"
     | "record.start"
-    | "record.stop";
+    | "record.stop"
+    | "approval.answer"
+    | "ask.send"
+    | "face.hello";
 };
 export type Notification = EventParams & {
   jsonrpc: "2.0";
@@ -76,7 +79,13 @@ export type EventParams = {
     | "halo.geometry"
     | "gate.confirm_reply"
     | "task.finished"
-    | "gate.confirm_request";
+    | "gate.confirm_request"
+    | "tier.verified"
+    | "halo.state"
+    | "face.state"
+    | "chat.message"
+    | "approval.request"
+    | "approval.closed";
 };
 export type PAxInvoke = {
   ref?: AxRef;
@@ -104,6 +113,11 @@ export type PAxRead = {
 export type PAxRead1 = {
   [k: string]: unknown;
 };
+/**
+ * Merope's one state machine (CLAUDE.md §7, ADR-004). Every surface renders the same value.
+ */
+export type FaceState =
+  "idle" | "listening" | "thinking" | "speaking" | "working" | "waiting_for_you" | "done" | "error" | "sleeping";
 
 /**
  * Every $def of the protocol, keyed by its schema name.
@@ -158,6 +172,17 @@ export interface MeropeProtocolDefs {
   "p.record.start"?: PRecordStart;
   "p.record.stop"?: PRecordStop;
   "e.task.finished"?: ETaskFinished;
+  "e.tier.verified"?: ETierVerified;
+  "e.halo.state"?: EHaloState;
+  FaceState?: FaceState;
+  FaceJob?: FaceJob;
+  "e.face.state"?: EFaceState;
+  "e.chat.message"?: EChatMessage;
+  "e.approval.request"?: EApprovalRequest;
+  "e.approval.closed"?: EApprovalClosed;
+  "p.approval.answer"?: PApprovalAnswer;
+  "p.ask.send"?: PAskSend;
+  "p.face.hello"?: PFaceHello;
 }
 export interface Meta {
   trace_id: string;
@@ -212,7 +237,7 @@ export interface ErrorResponse {
   id: Id | null;
   error: {
     /**
-     * JSON-RPC standard codes plus Merope codes: -32010 MutexPreempted, -32011 GateMismatch (optical and logical state disagree), -32012 PermissionMissing, -32013 DiffUnconfirmed, -32014 ProtocolVersionMismatch, -32015 Killed (Esc).
+     * JSON-RPC standard codes plus Merope codes: -32004 TargetNotFound (ax.invoke/set_value/read), -32010 MutexPreempted, -32011 GateMismatch (optical and logical state disagree), -32012 PermissionMissing, -32013 DiffUnconfirmed, -32014 ProtocolVersionMismatch, -32015 Killed (Esc).
      */
     code: number;
     message: string;
@@ -289,6 +314,7 @@ export interface PMotorPaste {
    * Skip clipboard history and cloud sync (as winput.paste_text does today).
    */
   private_clipboard?: boolean;
+  dry_run?: boolean;
 }
 export interface PAxSnapshot {
   window?: WindowRef;
@@ -401,5 +427,106 @@ export interface ETaskFinished {
   error?: string | null;
   escalations?: unknown[];
 }
+/**
+ * A step was confirmed (Halo card [Verified ✓]).
+ */
+export interface ETierVerified {
+  step: number;
+  ok: boolean;
+  /**
+   * Plain words: what confirmed it.
+   */
+  how?: string;
+  ratio?: number;
+}
+export interface EHaloState {
+  state: "idle" | "looking" | "acting" | "waiting" | "stopped";
+  reason?: string;
+}
+export interface FaceJob {
+  id: string;
+  sister: string;
+  title: string;
+  status: "queued" | "working" | "needs_you" | "done" | "failed" | "stopped";
+}
+/**
+ * Orch -> shell, at most 30 Hz and only on change (merope/face_bus.py). Sent once on connect, then deltas are never partial: every message is the whole current face.
+ */
+export interface EFaceState {
+  state: FaceState;
+  /**
+   * The sister (companion or job agent key) the state is about; absent = Merope.
+   */
+  sister?: string;
+  /**
+   * Microphone level while listening (RMS, 0..1).
+   */
+  mic?: number;
+  /**
+   * Speaker output level while speaking (RMS, 0..1).
+   */
+  amp?: number;
+  /**
+   * Pointer position as 0..1 of the screen it is on; sent only while a shell view window is visible.
+   */
+  cursor?: {
+    x: number;
+    y: number;
+  };
+  /**
+   * The word being spoken now (TTS word timings).
+   */
+  word?: string;
+  /**
+   * Background jobs not yet finished (plus ones finished in the last minute).
+   */
+  jobs?: FaceJob[];
+}
+/**
+ * Orch -> shell: a chat line. Streaming: the same id is sent again with the grown text; done=true closes it.
+ */
+export interface EChatMessage {
+  id: string;
+  role: "user" | "assistant" | "sister";
+  sister?: string;
+  text: string;
+  done: boolean;
+}
+/**
+ * Orch -> shell: a consent card is open (the same card as the QML Consent window and Telegram). Answer with approval.answer.
+ */
+export interface EApprovalRequest {
+  id: string;
+  title: string;
+  /**
+   * Exactly what will run or be sent, shown verbatim.
+   */
+  exact: string;
+  can_always: boolean;
+}
+/**
+ * Orch -> shell: the card was answered (anywhere: shell, QML, phone, timeout); remove it.
+ */
+export interface EApprovalClosed {
+  id: string;
+  verdict?: string;
+}
+/**
+ * Shell -> orch. First answer wins; result {ok:false} when the card was already answered.
+ */
+export interface PApprovalAnswer {
+  id: string;
+  verdict: "allow_once" | "always" | "deny";
+}
+/**
+ * Shell -> orch: the same path as the chat composer and the Ask bar (app.ask).
+ */
+export interface PAskSend {
+  text: string;
+}
+/**
+ * Shell -> orch: send the current face.state (and open approval cards) now.
+ */
+export interface PFaceHello {}
 
-export const PROTOCOL_VERSION = "1.0.0";
+export const PROTOCOL_VERSION = "1.1.0";

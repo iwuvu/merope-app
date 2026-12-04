@@ -57,12 +57,18 @@ class QuickAskController(QObject):
 
     # ---- open / close (GUI thread)
     def toggle(self):
+        from .. import web_shell
+        if web_shell.take_toggle(self.app, "ask"):   # the web shell's Ask bar (merope/web_shell.py)
+            return
         if self._get_opened():
             self.close()
         else:
             self.open()
 
     def open(self):
+        from .. import web_shell
+        if web_shell.take(self.app, "ask"):          # the web shell's Ask bar while it is live
+            return
         w = self.window
         if w is None:
             return

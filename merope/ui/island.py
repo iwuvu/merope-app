@@ -320,6 +320,9 @@ class IslandController(QObject):
 
     # ------------------------------------------------------------------------------------------ open / close
     def open_island(self, tab: str | None = None, by: str = "click", args: dict | None = None):
+        from .. import web_shell
+        if web_shell.take(self.app, "island"):       # the web shell's island while it is live (QML stays hidden)
+            return
         if self.window is None:
             return
         if tab in TABS:

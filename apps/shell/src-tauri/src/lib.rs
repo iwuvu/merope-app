@@ -2,6 +2,7 @@
 //! plus the supervisor for the Orchestrator (Python) and Motor (Rust) child processes.
 //! See docs/adr/0001-architecture-and-oss-map.md and docs/architecture/phase1-blueprint.md §2–§4.
 
+mod host;
 mod pill;
 mod shortcuts;
 mod supervisor;
@@ -92,6 +93,16 @@ fn toggle_palette(app: tauri::AppHandle) {
 
 #[tauri::command]
 fn show_window(label: String, app: tauri::AppHandle) -> Result<(), String> {
+    if host::hosted() {
+        // Merope's own welcome tour (QML) runs when the shell is hosted; the view windows are placed by host.rs.
+        if label == "onboarding" {
+            return Ok(());
+        }
+        if host::is_view(&label) {
+            host::show(&app, &label);
+            return Ok(());
+        }
+    }
     let w = app.get_webview_window(&label).ok_or_else(|| format!("no window {label}"))?;
     w.show().map_err(|e| e.to_string())?;
     if label != HALO && label != PILL {
@@ -102,6 +113,10 @@ fn show_window(label: String, app: tauri::AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn hide_window(label: String, app: tauri::AppHandle) -> Result<(), String> {
+    if host::hosted() && host::is_view(&label) {
+        host::hide(&app, &label);
+        return Ok(());
+    }
     let w = app.get_webview_window(&label).ok_or_else(|| format!("no window {label}"))?;
     w.hide().map_err(|e| e.to_string())
 }
@@ -138,13 +153,28 @@ pub fn run() {
             shortcuts::register_palette(app.handle());
             pill::start_cursor_poll(app.handle().clone());
             app.state::<supervisor::Supervisor>().start(app.handle());
+            if host::hosted() {
+                // Started by Merope (merope/web_shell.py): one window per view, commands on stdin.
+                host::create_windows(app.handle());
+                host::start_stdin(app.handle().clone());
+            }
             Ok(())
         })
         .on_window_event(|window, event| match event {
             // Merope's windows are long-lived: closing one hides it (quit from the palette).
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
-                let _ = window.hide();
+                if host::is_view(window.label()) {
+                    host::hide(window.app_handle(), window.label());
+                } else {
+                    let _ = window.hide();
+                }
+            }
+            WindowEvent::Focused(false)
+                if host::is_view(window.label())
+                    && host::spec(window.label()).is_some_and(|s| s.hide_on_blur) =>
+            {
+                host::hide(window.app_handle(), window.label());
             }
             WindowEvent::Focused(false) if window.label() == PALETTE => {
                 let _ = window.hide();

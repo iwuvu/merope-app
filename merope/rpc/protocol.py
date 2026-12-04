@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-PROTOCOL_VERSION = "1.0.0"
+PROTOCOL_VERSION = "1.1.0"
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "protocol" / "merope-rpc.schema.json"
 
 # JSON-RPC standard codes + Merope codes (keep in sync with ErrorResponse.code description in the schema)

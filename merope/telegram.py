@@ -816,6 +816,9 @@ SCHEMA = [
         {"type": "toggle", "key": "telegram.notify", "default": True,
          "title": "Tell me when a task finishes or needs me",
          "subtitle": "A short message to your phone when a helper is done or stuck"},
+        {"type": "toggle", "key": "telegram.crash_reports", "default": True,
+         "title": "Tell me if Merope crashed",
+         "subtitle": "One line: version, error code and where. Never your files, chats or screen"},
         {"type": "toggle", "key": "telegram.approvals", "default": False,
          "title": "Approve helpers from my phone when I'm away",
          "subtitle": "A helper's question comes here too: reply 1 to allow, 2 to deny (10 minutes)"},
@@ -953,4 +956,16 @@ def setup(app):
                 link.activate(c["active"])
             except Exception as e:  # noqa: BLE001
                 link.save(f"Couldn't reach Telegram yet ({str(e)[:120]}). I'll keep trying when you press Reconnect.")
+            _crash_line(app, link)
         threading.Thread(target=go, daemon=True, name="telegram-start").start()
+    else:
+        threading.Thread(target=_crash_line, args=(app, None), daemon=True, name="crash-report").start()
+
+
+def _crash_line(app, link):
+    """A crash last time: one line to the owner's phone (merope/crash_report.py; telegram.crash_reports)."""
+    try:
+        from . import crash_report
+        crash_report.report(app, link)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()

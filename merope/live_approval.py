@@ -34,6 +34,9 @@ Broker.decide answers it (jobs.JobManager writes the answer to stdin):
      and, when the user is away, a Telegram message "Reply 1 to allow, 2 to deny"; the first answer wins.
      No answer in 10 minutes = deny. A stopped job = deny.
 The Allow sent back carries exactly the input that was shown ("updatedInput"), so what was approved is what runs.
+Google Docs/Sheets writes (mcp__google__docs_create, ...; merope/mcp_google.py WRITE_TOOLS) never take an "always"
+rule: each one gets the card, and an allow issues a one-use permit for exactly that input (merope/permits.py) which
+the Google connector spends when it writes.
 Any other control request is answered with an error, never ignored.
 
 Rules live in data/jobs/approval_rules.json: [{"sister": key, "tool": name, "rule": "always" | "ask"}].
@@ -122,6 +125,23 @@ def floor_of(tool: str, inp: dict):
     return guard.floor(str(inp.get("command") or ""), shell)
 
 
+def permit_gated(tool: str) -> bool:
+    """A tool whose every call needs its own approval and a one-use permit (Google Docs/Sheets writes)."""
+    try:
+        from .mcp_google import gated
+        return bool(str(tool).startswith("mcp__") and gated(tool))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def issue_permit(tool: str, inp: dict):
+    try:
+        from .mcp_google import issue_permit as issue
+        issue(tool, inp)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+
+
 # ============================================================================================== rules
 class Rules:
     """Per-sister, per-tool standing answers. An "ask" rule always beats an "always" rule."""
@@ -194,17 +214,20 @@ class Broker:
         if tool in READ_ONLY_TOOLS:
             return allow_payload(rid, inp), "read-only"
         sister = str(persona.get("key") or job.get("agent") or "sister")
-        rule = self.rules.get(sister, tool)
+        once = permit_gated(tool)
+        rule = None if once else self.rules.get(sister, tool)
         clear = fl is None or fl.clear
         if rule == "always" and clear:
             return allow_payload(rid, inp), "always rule"
         text = shown_input(tool, inp)
         p = Pending(job.get("id"), sister, persona.get("name") or "A sister", tool, inp, text,
-                    can_always=clear and rule != "ask", request_id=rid)
+                    can_always=clear and rule != "ask" and not once, request_id=rid)
         verdict = self.ask(p, fl, cancelled)
         if verdict == "always" and p.can_always:
             self.rules.add(sister, tool, "always")
         if verdict in ("allow", "always"):
+            if once:
+                issue_permit(tool, p.input)
             return allow_payload(rid, p.input), f"allowed ({p.via})"
         msg = {"expired": DENY_EXPIRED, "cancelled": DENY_CANCELLED}.get(verdict, DENY_BY_USER)
         return deny_payload(rid, msg), f"{verdict or 'deny'} ({p.via})"

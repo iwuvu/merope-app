@@ -8,6 +8,10 @@ Prints `MEROPE_ORCH_READY port=<n>` on stdout when listening (the Shell reads it
 Methods (shell -> orch): sys.hello, sys.ping, preflight.run, palette.list_actions, palette.run, skill.list,
 skill.run, task.abort. Notifications (orch -> shell): tier.step, tier.escalated, gate.confirm_request,
 task.finished. Notification (shell -> orch): gate.confirm_reply.
+
+Inside Merope (merope/web_shell.py) the same server runs in-process and the face bus (merope/face_bus.py) adds
+face.state, chat.message, approval.request/closed and the requests approval.answer, ask.send, face.hello
+(`handlers` / `on_connect`; docs/adr/0004-face-state-and-shell-packaging.md).
 """
 from __future__ import annotations
 
@@ -57,13 +61,15 @@ BUILTIN_ACTIONS: list[dict[str, Any]] = [
 
 
 class Orchestrator:
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path, motor: bool = True):
         self.data_dir = data_dir
+        self.handlers: dict[str, Any] = {}      # method -> fn(params): extra requests (merope/face_bus.py)
+        self.on_connect: list[Any] = []         # fn() after a shell's sys.hello
         self.store = sk.SkillStore(data_dir / "skills_exec")
         self.clients: set[Any] = set()
         self._clients_lock = threading.Lock()
         self._gates: dict[str, tuple[threading.Event, list[bool]]] = {}
-        self.motor = self._connect_motor()
+        self.motor = self._connect_motor() if motor else None
         self.mcp = self._mcp()
         self.http = self._http()
         self.promotion = PromotionTracker(data_dir, self.store, discover=self._discover_fn(),
@@ -83,8 +89,10 @@ class Orchestrator:
         gate: a yes picks the first option ("reopen it" / "restart it normally")."""
         try:
             from .config import ROOT
-            cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8")).get("apppage") or {}
-            if not cfg.get("enabled"):
+            full = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+            cfg = full.get("apppage") or {}
+            from . import flags
+            if not cfg.get("enabled") or not flags.on(full, "apppage"):
                 return None
             from .apppage import AppPages, RouterPort
             return RouterPort(AppPages(cfg, self.data_dir),
@@ -231,6 +239,11 @@ class Orchestrator:
         return task_id
 
     def handle(self, method: str, params: dict) -> Any:
+        if method in self.handlers:
+            try:
+                return self.handlers[method](params)
+            except (ValueError, KeyError) as e:
+                raise RpcError(str(e), code=-32602) from None
         if method == "sys.ping":
             return {"pong": True}
         if method == "preflight.run":
@@ -290,10 +303,11 @@ class Orchestrator:
 
 
 def serve(port: int = 0, token: str | None = None, data_dir: Path | None = None,
-          on_ready: Any = None) -> None:
+          on_ready: Any = None, orch: Orchestrator | None = None) -> None:
+    """Serve until server.shutdown(). orch: an Orchestrator built by the caller (Merope's in-process one)."""
     from websockets.sync.server import serve as ws_serve
 
-    orch = Orchestrator(data_dir or Path(os.environ.get("MEROPE_DATA_DIR") or ROOT / "data"))
+    orch = orch or Orchestrator(data_dir or Path(os.environ.get("MEROPE_DATA_DIR") or ROOT / "data"))
 
     def handler(ws: Any) -> None:
         authed = token is None
@@ -317,7 +331,13 @@ def serve(port: int = 0, token: str | None = None, data_dir: Path | None = None,
                                                        "caps": ["router", "preflight", "palette"]
                                                        + (["motor"] if orch.motor else [])
                                                        + (["mcp"] if orch.mcp else [])
-                                                       + (["api"] if orch.http else [])})))
+                                                       + (["api"] if orch.http else [])
+                                                       + (["face"] if "face.hello" in orch.handlers else [])})))
+                for fn in list(orch.on_connect):
+                    try:
+                        fn()
+                    except Exception:  # noqa: BLE001
+                        pass
                 continue
             if not authed:
                 ws.send(json.dumps(make_error(mid, {"code": -32012, "message": "say sys.hello first"})))
