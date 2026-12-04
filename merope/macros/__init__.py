@@ -86,6 +86,8 @@ class Ctx:
         self.sleep = sleep or time.sleep
         self.dry_run = bool(dry_run)
         self.steps: list[str] = []
+        self.talk = None          # takeover.CursorTalk while the recipe runs with the overlay (run())
+        self.halo_rect = None
 
     @property
     def p(self):
@@ -127,6 +129,10 @@ class Ctx:
     def step(self, line: str):
         self.steps.append(line)
         print(f"[do_app] {line}", flush=True)
+        if self.talk is not None:     # a short label beside the cursor, the step count on the halo
+            from .. import takeover as T
+            self.talk.say(line)
+            T.halo(self.talk.fx, True, self.halo_rect, "", len(self.steps))
 
     def guard(self):
         reg = getattr(self.app, "tools", None)
@@ -214,6 +220,16 @@ def run(app_obj, args: dict, ctx_extra: dict | None = None, p=None, sleep=None) 
     t0 = time.monotonic()
     fx = getattr(app_obj, "fx", None) if not ctx.dry_run else None
     _fx_act(fx, True)   # the buddy turns into an arrow while the recipe runs (merope/fx_cursor.py)
+    if fx is not None:
+        from .. import takeover as T
+        ctx.talk = T.CursorTalk(fx)
+        try:
+            fg = ctx.p.foreground()
+            if fg and not ctx.p.is_own_window(fg):
+                ctx.halo_rect = getattr(fg, "rect", None)
+        except Exception:  # noqa: BLE001
+            pass
+        T.halo(fx, True, ctx.halo_rect, "", 0)
     try:
         r = fn(ctx, inner)
     except Exception as e:  # noqa: BLE001 - a broken recipe reports, it never crashes the turn
@@ -221,6 +237,9 @@ def run(app_obj, args: dict, ctx_extra: dict | None = None, p=None, sleep=None) 
         r = failed(f"{name}.{action} broke: {type(e).__name__}: {e}")
     finally:
         _fx_act(fx, False)
+        if fx is not None:
+            from .. import takeover as T
+            T.halo(fx, False)
     if ctx.cancelled() and r.get("ending") not in ("Finished",):
         r = dict(r, ok=False, ending="UserTookOver", detail="stopped by the user. " + r.get("detail", ""))
     r["seconds"] = round(time.monotonic() - t0, 2)
@@ -250,7 +269,30 @@ def do_app(args, ctx):
     name, action, _ = _split(args or {})
     r = run(app, args, ctx)
     print(f"[do_app] {name}.{action} -> {r.get('ending')} in {r.get('seconds')} s", flush=True)
-    return format_result(name, action, r)
+    _ladder_note(app, name, action, r, ctx)
+    out = format_result(name, action, r)
+    if not r.get("ok") and app is not None:   # a head start for the retry (merope/knowhow.py)
+        try:
+            from .. import knowhow
+            hint = knowhow.head_start(app, f"{name} {action} {(ctx or {}).get('text') or ''}")
+            if hint:
+                out += "\n" + hint
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+    return out
+
+
+def _ladder_note(app, name, action, r, ctx):
+    """Count the run on the skill ladder (merope/tiers/ladder.py, Tier 3) and feed the know-how store. Never raises."""
+    if app is None or r.get("ending") == "NeedsYou":
+        return
+    try:
+        from ..tiers import ladder
+        ladder.note_task(app, f"{name}.{action}", 3, bool(r.get("ok")), r.get("ending", ""),
+                         {"why": r.get("detail", ""), "steps": r.get("steps") or [], "evidence": r.get("evidence") or []},
+                         app_name=name, cancelled=(ctx or {}).get("cancelled"), user_text=(ctx or {}).get("text") or "")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
 
 
 def describe(args) -> str:

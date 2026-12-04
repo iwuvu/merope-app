@@ -248,6 +248,9 @@ class MacBlocker(InputBlockerHandle):
         self.thread = None
         self.ready = threading.Event()
         self._t0 = 0.0
+        self.on_user = None      # takeover.TakeoverWatch.feed: the user's real input; True = they lead now
+        self.leading = False     # the user leads (take over and teach): their input passes, Esc still stops
+        self._held = set()
 
     # ---- decisions (pure, testable)
     def _expired(self) -> bool:
@@ -258,12 +261,45 @@ class MacBlocker(InputBlockerHandle):
             return "pass"
         if keycode == ESC_KEYCODE:
             return "escape" if down else "pass"
-        return "block"
+        return "pass" if self.leading else "block"
 
     def decide_mouse(self, extra: int) -> str:
-        if extra == MEROPE_SIGNATURE or self.paused or self._expired():
+        if extra == MEROPE_SIGNATURE or self.paused or self._expired() or self.leading:
             return "pass"
         return "block"
+
+    def observe(self, etype, event, extra):  # pragma: no cover - macOS only
+        """Hand the user's real input (not ours, posted from the HID system state) to on_user."""
+        if self.on_user is None or extra == MEROPE_SIGNATURE or self.paused:
+            return
+        from .. import takeover as T
+        Q = Quartz
+        sid = Q.CGEventGetIntegerValueField(event, Q.kCGEventSourceStateID)
+        if etype in (Q.kCGEventKeyDown, Q.kCGEventKeyUp, Q.kCGEventFlagsChanged):
+            kc = Q.CGEventGetIntegerValueField(event, Q.kCGKeyboardEventKeycode)
+            kind = "flags" if etype == Q.kCGEventFlagsChanged else ("down" if etype == Q.kCGEventKeyDown else "up")
+            chars = ""
+            if kind == "down":
+                try:
+                    chars = Q.CGEventKeyboardGetUnicodeString(event, 4, None, None)[1] or ""
+                except Exception:  # noqa: BLE001
+                    chars = ""
+            kw = T.mac_key(kind, kc, chars, Q.CGEventGetFlags(event), sid, self._held)
+        else:
+            names = {Q.kCGEventLeftMouseDown: "left_down", Q.kCGEventLeftMouseUp: "left_up",
+                     Q.kCGEventRightMouseDown: "right_down", Q.kCGEventRightMouseUp: "right_up",
+                     Q.kCGEventOtherMouseDown: "other_down", Q.kCGEventOtherMouseUp: "other_up",
+                     Q.kCGEventMouseMoved: "move", Q.kCGEventLeftMouseDragged: "drag",
+                     Q.kCGEventRightMouseDragged: "drag", Q.kCGEventOtherMouseDragged: "drag",
+                     Q.kCGEventScrollWheel: "scroll"}
+            loc = Q.CGEventGetLocation(event)
+            dy = dx = 0
+            if etype == Q.kCGEventScrollWheel:
+                dy = Q.CGEventGetIntegerValueField(event, Q.kCGScrollWheelEventDeltaAxis1)
+                dx = Q.CGEventGetIntegerValueField(event, Q.kCGScrollWheelEventDeltaAxis2)
+            kw = T.mac_mouse(names.get(etype, ""), loc.x, loc.y, sid, dy, dx)
+        if kw and self.on_user(**kw):
+            self.leading = True
 
     # ---- the tap
     def _callback(self, proxy, etype, event, refcon):  # pragma: no cover - macOS only
@@ -271,6 +307,10 @@ class MacBlocker(InputBlockerHandle):
             if etype in (Quartz.kCGEventTapDisabledByTimeout, Quartz.kCGEventTapDisabledByUserInput):
                 return event  # fail-open: the system turned the tap off, leave it off
             extra = Quartz.CGEventGetIntegerValueField(event, Quartz.kCGEventSourceUserData)
+            try:
+                self.observe(etype, event, extra)
+            except Exception:  # noqa: BLE001 - watching must never trap input
+                pass
             if etype in (Quartz.kCGEventKeyDown, Quartz.kCGEventKeyUp, Quartz.kCGEventFlagsChanged):
                 kc = Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode)
                 d = self.decide_key(kc, extra, etype == Quartz.kCGEventKeyDown)

@@ -4,6 +4,74 @@ Plain-language notes on what changed. Newest first. "In progress" items are bein
 
 ---
 
+## v1.5.15 · Dec 4, 2026: Chat with helpers, WhatsApp by link, and she gets better with every task
+
+**New**
+- **Helpers in the top-right corner.** Running helpers show as a tidy list: her colour, her name and what she's doing.
+  - Click one to see her latest messages and reply to her.
+  - If she has a question, answer it with one click.
+  - Finished helpers stay a little while, so you can still talk to them.
+- **WhatsApp by link, no clicking.** In Settings → Integrations → WhatsApp, press Link WhatsApp. Then on your phone go to WhatsApp → Linked devices → Link a device, and scan the code.
+  - From then on, messages and files go straight through WhatsApp.
+  - If the link is off, she uses the WhatsApp app on screen as before.
+  - She still asks before sending, and asks "Do you mean …?" for names she isn't sure of.
+- **She gets faster at tasks she repeats.** Each task climbs from clicking on screen to the app's own controls, then a connector, then a direct API. She asks you once before switching to the faster way, and drops back a level after two failures in a row.
+- **She learns from every task and builds on it.**
+  - After each task she keeps a few general lessons, like "WhatsApp: Arabic names need an Arabic search". That includes tasks she did herself, tasks done through an API, and steps you showed her by taking over the mouse.
+  - Before the next task she reads the lessons that fit, so she starts ahead.
+  - Lessons that keep coming up become part of that app's skill.
+  - Lessons are kept separately for Windows and for the Mac.
+- **She offers to build a faster way.** After a new task done by clicking, she asks once whether to build a faster route: your connected apps, a connector, a website's API, or a recorded click workflow. If you say no, she won't ask about it again for a month.
+- **She notices when you've finished or solved something.** She can tell from your words ("done", "got it", "خلصت"), from words on screen like Correct, Sent or Saved, from task results, and from study notes. She logs it and tidies up that task's drawings.
+
+**Better**
+- **Tidier drawings.**
+  - A walkthrough shows one step at a time and keeps only the small step numbers.
+  - An explanation keeps at most 3 beats on screen, or about a third of the screen. Older beats fade away.
+- **One flat look.** Bubbles, captions and chat messages are now plain and flat: no glow, no shadow.
+- **No suggestions.** She no longer suggests next steps or morning job ideas. You can turn them back on in Settings.
+
+**Not yet tried on a Mac:** the helper chat panel, the WhatsApp link install, reading words on screen to notice when you're done, and the faster-route switch. They're built for the Mac and tested here with stand-ins.
+
+---
+
+## v1.5.14 · Dec 4, 2026: You can see her working, take over and teach her, and she reaches for your apps first
+
+**New**
+- **A glowing border while she works.** When Merope uses your computer, a soft border frames the window she's in. A small pill at the top shows the step and "Esc to stop". Works on Windows and Mac.
+- **Her cursor says what she's doing,** in a few words ("Searching chats for Alwarith", "Typing the message").
+- **Take over and teach her.** Grab the mouse or keyboard any time while she works:
+  - She pauses straight away and watches what you do.
+  - She carries on from where you left it, 4 seconds after you stop.
+  - She remembers the steps you showed her for next time.
+  - Password fields are never recorded.
+  - Turn it off with `drive.learn_from_takeover: false`.
+- **Your connected apps and APIs come first, without you naming them.**
+  - For every request she sees which connected tools fit (your MCP connectors, learned website APIs, and app links like WhatsApp or Telegram) and calls them directly instead of clicking around the screen.
+  - Searching and reading happen at once. Sending, changing or deleting always asks you first.
+
+**Not yet tried on a Mac:** the border's placement, the take-over watcher and the Mac app links. They're built for the Mac and tested here with stand-ins.
+
+---
+
+## v1.5.13 · Dec 4, 2026: She asks instead of giving up
+
+**New**
+- **Merope asks you when she isn't sure, then carries on.** If a name, a choice or a step is unclear, she doesn't drop the task. She shows a small question card and says the question out loud: "Do you mean الوارث?". Answer by clicking a choice, typing, or holding your talk key and saying it ("yes", "the second one", or the right name). She waits as long as you need, and Esc cancels.
+- **Names match across Arabic and English.** "Alwarith", "Al Warith" and "alwareth" all find a chat saved as "الوارث". The same goes for Yousef / يوسف and Khalid / خالد. When the match is only by sound, she asks once. After you confirm, she remembers it and doesn't ask again.
+- **WhatsApp never just stops on a name.** If she can't find a chat, she asks what it's saved as. If several chats match, she asks which one. She can also search for a name in Arabic letters when you said it in English.
+
+**Better**
+- **APIs and the computer's own tools come first.** For a task she now tries, in this order:
+  1. a connected app;
+  2. a recipe that uses the app's named buttons;
+  3. Windows' or macOS's own commands (PowerShell, AppleScript, opening links);
+  4. the browser;
+  5. clicking on screen.
+  Plain shell scripts are the last resort.
+
+---
+
 ## v1.5.12 · Dec 4, 2026: Marks land on the words
 
 **New**

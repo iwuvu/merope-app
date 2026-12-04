@@ -2,6 +2,48 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "1.5.15",
+      "date": "2026-12-04",
+      "summary": "Chat with helpers from the top-right corner, link WhatsApp to send without clicking, and Merope learns from every task and gets faster at the ones you repeat.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Link WhatsApp",
+          "prompt": "Link my WhatsApp so you can send messages directly.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.14",
+      "date": "2026-12-04",
+      "summary": "A glowing border and a talking cursor show what Merope is doing; take the mouse to teach her; she uses your connected apps and APIs first.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Watch her work",
+          "prompt": "Open Notepad and type hello from Merope.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.13",
+      "date": "2026-12-04",
+      "summary": "When something is unclear Merope asks you (click, type or say the answer) instead of giving up, and names match across Arabic and English.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Message someone by an English spelling",
+          "prompt": "Send a WhatsApp message to Alwarith saying I'll be there in 10 minutes.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
       "version": "1.5.12",
       "date": "2026-12-04",
       "summary": "Marks land on the exact words Merope names: she reads the screen with the reader built into your computer.",

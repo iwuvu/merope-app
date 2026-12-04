@@ -18,11 +18,14 @@ Window {
 
     readonly property var req: Consents.current
     readonly property bool has: req.id !== undefined
+    readonly property bool asking: has && req.kind === "ask"   // a question (merope/askuser.py), not an OK card
     function answer(result) { if (has) Consents.answer(req.id, result) }
+    function reply(text) { if (has && String(text).trim() !== "") { Consents.answer(req.id, "say:" + text); replyBox.text = "" } }
 
     Binding { target: Theme; property: "reducedMotion"; value: Merope.reducedMotion }
     onClosing: (close) => { if (!Merope.quitting) close.accepted = false; card.answer("deny") }
     Shortcut { sequence: "Esc"; onActivated: card.answer("deny") }
+    onAskingChanged: if (asking) replyBox.forceActiveFocus()
 
     Rectangle {  // a faint starlight edge along the top: the card belongs to the night sky
         anchors { left: parent.left; right: parent.right; top: parent.top }
@@ -55,7 +58,7 @@ Window {
                 anchors.verticalCenter: parent.verticalCenter
                 StarMark { size: 16; twinkle: card.visible; anchors.verticalCenter: parent.verticalCenter }
                 Text {
-                    text: "Merope needs your OK"
+                    text: card.asking ? "Merope has a question" : "Merope needs your OK"
                     font.family: Theme.font
                     font.pixelSize: Theme.small
                     font.weight: Font.DemiBold
@@ -113,12 +116,42 @@ Window {
             }
         }
 
+        Flow {   // a question: one button per choice, then a box for your own words (or just say it)
+            visible: card.asking
+            width: parent.width
+            spacing: 8
+            Repeater {
+                model: card.asking ? (card.req.options || []) : []
+                GelButton {
+                    required property var modelData
+                    required property int index
+                    text: modelData
+                    variant: index === 0 ? "primary" : "secondary"
+                    onClicked: card.reply(modelData)
+                }
+            }
+        }
+        Row {
+            visible: card.asking
+            width: parent.width
+            spacing: 8
+            InputField {
+                id: replyBox
+                width: parent.width - send.width - cancel.width - 16
+                placeholderText: "Type an answer, or hold your talk key and say it"
+                onAccepted: card.reply(text)
+            }
+            GelButton { id: send; text: "Send"; variant: "secondary"; onClicked: card.reply(replyBox.text) }
+            GelButton { id: cancel; text: "Cancel"; variant: "ghost"; onClicked: card.answer("deny") }
+        }
+
         Item {
             id: buttons
+            visible: !card.asking
             width: parent.width
             // "Not now" makes four buttons: the deny pair moves to its own line when they don't fit
             readonly property bool wrap: yes.width + no.width + 12 > width
-            height: wrap ? 2 * Theme.controlHeight + 8 : Theme.controlHeight
+            height: !visible ? 0 : wrap ? 2 * Theme.controlHeight + 8 : Theme.controlHeight
             Row {
                 id: yes
                 spacing: 8

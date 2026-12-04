@@ -34,7 +34,6 @@ Window {
     readonly property real sideInset: 18        // (536 - 500) / 2
     readonly property real bottomInset: 12      // BottomPadding
     readonly property real topBand: 36          // TopBandHeight
-    readonly property real fadeH: 56            // BlackToGreyFadeHeight
     readonly property real corner: 18           // CardCornerRadius of a live event (the peek)
 
     readonly property string tab: Peek.tab
@@ -163,18 +162,7 @@ Window {
         width: win.panelW
         height: win.panelH
 
-        // a soft shadow under the island (inside the mask padding)
-        RectangularShadow {
-            anchors.fill: parent
-            radius: win.radius
-            offset: Qt.vector2d(0, 3)
-            blur: 10
-            spread: 0
-            color: Qt.rgba(0.0, 0.01, 0.05, 0.55 * win.paneOpacity)
-            visible: win.panelH > 12
-        }
-
-        // the sky: night band, the pane fading in below it, faint stars and a nebula glow; masked to the shape
+        // the sky: night band, the flat pane below it, faint stars; masked to the shape (flat: no shadow, no glow)
         Item {
             id: sky
             anchors.fill: parent
@@ -186,15 +174,11 @@ Window {
                 maskSpreadAtMin: 1.0
             }
             Rectangle { anchors.fill: parent; color: Theme.night }
-            Rectangle {   // pane: night for the top band, then a 56-high ramp into indigo
+            Rectangle {   // pane: one solid fill under the night top band (Theme.bubbleFill)
                 anchors.fill: parent
+                anchors.topMargin: Math.min(panel.height, win.topBand + 4)
                 opacity: win.paneOpacity
-                gradient: Gradient {
-                    GradientStop { position: 0; color: Theme.night }
-                    GradientStop { position: Math.min(0.98, (win.topBand + 4) / Math.max(1, panel.height)); color: Theme.night }
-                    GradientStop { position: Math.min(0.99, (win.topBand + 4 + win.fadeH) / Math.max(1, panel.height)); color: "#111113" }
-                    GradientStop { position: 1; color: "#0E0E10" }
-                }
+                color: Theme.bubbleFill
             }
             Starfield {
                 anchors.fill: parent
@@ -204,10 +188,6 @@ Window {
                 seed: 1435
                 opacity: win.panelH > 30 ? 1 : 0
             }
-            // nebula glow at the bottom-right corner (HeyClicky NotchCornerGlow, in violet and cyan light)
-            Glow { cx: panel.width - 40; cy: panel.height + 10; r: 230; tint: Theme.violet; strength: 0.16 * win.paneOpacity }
-            Glow { cx: panel.width + 10; cy: panel.height - 30; r: 150; tint: Theme.cyan; strength: 0.09 * win.paneOpacity }
-            Glow { cx: 30; cy: -20; r: 160; tint: Theme.starlight; strength: 0.05 * win.paneOpacity }
         }
         Rectangle {
             id: shapeMask
@@ -217,25 +197,13 @@ Window {
             layer.enabled: true
             color: "black"
         }
-        // hairline + the lit top edge
+        // the flat hairline
         Rectangle {
             anchors.fill: parent
             radius: win.radius
             color: "transparent"
             border.width: 1
-            border.color: Qt.alpha(Theme.starlight, win.panelH > 16 ? 0.16 : 0.24)
-        }
-        Rectangle {
-            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: win.radius + 6; rightMargin: win.radius + 6 }
-            anchors.topMargin: 1
-            height: 1
-            opacity: win.paneOpacity
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: Qt.alpha(Theme.starlight, 0) }
-                GradientStop { position: 0.5; color: Qt.alpha(Theme.starCore, 0.32) }
-                GradientStop { position: 1; color: Qt.alpha(Theme.starlight, 0) }
-            }
+            border.color: Theme.bubbleBorder
         }
 
         // a press anywhere on the island pins a hover-opened island (it then behaves like a click-open)

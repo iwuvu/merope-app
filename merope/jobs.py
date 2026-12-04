@@ -451,7 +451,9 @@ class JobManager:
             self.app.fx.send(op="task", id=jid, title=job.get("title", ""), who=p["name"], color=p.get("color"),
                              state=state, line=str(line or job.get("detail") or "")[:180],
                              plan=snap.get("plan") or [], steps=(snap.get("steps") or [])[-6:],
-                             kind=job.get("kind") or "job")
+                             kind=job.get("kind") or "job", msgs=job_messages(job),
+                             ask=(job.get("ask") or "")[:400] if state == "NeedsYou" else "",
+                             choices=answer_choices(job), keep_going=bool(job.get("keep_going")))
         except Exception:  # noqa: BLE001
             pass
         if state in ("Done", "Failed", "Stopped"):
@@ -1201,6 +1203,66 @@ def _register_tools(app, mgr: JobManager):
              describe=describe_routine))
 
 
+KEEP_GOING = "Keep going"
+_YES_NO = re.compile(r"^\s*(should|shall|do|does|can|could|is|are|will|would|want|keep|ok|okay|may)\b", re.I)
+
+
+def job_messages(job: dict, limit: int = 6) -> list:
+    """A sister's conversation for the dock's chat panel, from the job record: the user's task and notes ("you"),
+    her summary / answer and her question ("her"). Oldest first, the last `limit`."""
+    out = []
+    if job.get("task"):
+        out.append({"from": "you", "text": str(job["task"])[:400]})
+    her = job.get("summary") or ""
+    if her and her != "Nothing new":
+        out.append({"from": "her", "text": str(her)[:400]})
+    for n in job.get("user_notes") or []:
+        if str(n).strip():
+            out.append({"from": "you", "text": str(n)[:400]})
+    if job.get("state") == "Failed" and job.get("error"):
+        out.append({"from": "her", "text": "I couldn't finish: " + str(job["error"])[:300]})
+    return out[-limit:]
+
+
+def answer_choices(job: dict) -> list:
+    """Answer chips for a NeedsYou job: Keep going on a time-limit ask, Yes/No on a yes-or-no question."""
+    if job.get("state") != "NeedsYou":
+        return []
+    if job.get("keep_going"):
+        return [KEEP_GOING]
+    ask = str(job.get("ask") or "").strip()
+    if ask.endswith("?") and _YES_NO.match(ask) and " or " not in ask:
+        return ["Yes", "No"]
+    return []
+
+
+def dock_event(app, mgr, ev: dict) -> str:
+    """The dock's chat panel (fx_tasks.SisterPanel): sister_reply -> mgr.tell, sister_answer -> mgr.answer (a
+    Keep going chip on a time-limit ask -> mgr.keep_going). Blocking (answer takes a screenshot): run it off the UI
+    thread. Returns the manager's message; an error is logged for the user."""
+    jid, text = str(ev.get("id") or ""), str(ev.get("text") or "").strip()
+    if not jid or not text:
+        return "error: which job, and what should I tell her?"
+    try:
+        if ev.get("event") == "sister_answer":
+            job = mgr.store.get(jid) or {}
+            if text == KEEP_GOING and job.get("keep_going"):
+                msg = mgr.keep_going(jid)
+            else:
+                msg = mgr.answer(jid, text)
+        else:
+            msg = mgr.tell(jid, text)
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        msg = f"error: {e}"
+    if str(msg).startswith("error"):
+        try:
+            app.log("sys", f"Couldn't send that: {str(msg)[7:]}")
+        except Exception:  # noqa: BLE001
+            pass
+    return msg
+
+
 def setup(app):
     global _mgr
     exe = shutil.which("claude")
@@ -1233,6 +1295,8 @@ def setup(app):
     def on_fx(ev):
         if ev.get("event") == "job_click":
             app.open_page("jobs", select=ev.get("id"))
+        elif ev.get("event") in ("sister_reply", "sister_answer"):   # the dock's chat panel (fx_tasks.py)
+            threading.Thread(target=dock_event, args=(app, mgr, ev), daemon=True, name="dock-reply").start()
 
     app.on_fx_event(on_fx)
     recent = datetime.now().timestamp() - 12 * 3600

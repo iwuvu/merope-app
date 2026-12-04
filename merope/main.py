@@ -22,17 +22,18 @@ make_dpi_aware()  # must run before any window or screenshot
 from . import capture  # noqa: E402
 from .companions import ensure as ensure_companions  # noqa: E402
 from . import snap, pending, wordsync  # noqa: E402
+from .retention import Retention  # noqa: E402
 from .config import ROOT, load_config  # noqa: E402
 from .fxclient import FxClient  # noqa: E402
 from .ui import UiHost, create_shell, make_qt_app  # noqa: E402
-from .protocol import LineParser, system_for, to_norm, trim_history  # noqa: E402
+from .protocol import LineParser, next_steps_on, system_for, to_norm, trim_history  # noqa: E402
 from .providers import make_provider  # noqa: E402
 from .snap import snap_mark  # noqa: E402
 from .tools import MAX_ROUNDS, ToolRegistry  # noqa: E402
 
 PLUGINS = ["memory", "page_reader", "system_tools", "dictation", "drive", "browser_cdp", "jobs", "proactive",
            "companions", "highlighter", "extras", "heyclicky_watch", "skills", "soul", "wake",
-           "updater", "telegram", "connectors", "notetaker"]
+           "updater", "telegram", "connectors", "notetaker", "askuser", "capabilities", "knowhow", "progress"]
 
 
 # marks snapped to the UI control under them (HeyClicky: only `target`/`hover`; ring/box/highlight are drawn as given)
@@ -73,6 +74,7 @@ class App(UiHost):
         self._fx_handlers = []
         self.fx = FxClient(o["color"], o["clear_after_s"], o.get("pen_sounds", True), on_event=self._on_fx_event)
         snap.skip_pids.add(self.fx.proc.pid)
+        self.retention = Retention(self.fx)   # walkthrough clear, beat and crowding caps (merope/retention.py)
         self.tools = ToolRegistry(self)
         self._context = []      # fn(text, shot) -> str | None
         self._context_labels = {}  # id(fn) -> activity line shown in Chat when fn adds context ("Read the page")
@@ -274,10 +276,24 @@ class App(UiHost):
         else:
             self.fx.say(text)
 
+    def _asking(self) -> bool:
+        a = self.__dict__.get("asks")
+        return bool(a is not None and a.pending())
+
+    def _answer_ask(self, text, source) -> bool:
+        """A question is open (ask_user, merope/askuser.py): these words answer it instead of starting a turn."""
+        if not self._asking():
+            return False
+        self.chat("user", text=text, source=source)
+        self.set_state("thinking")
+        return self.asks.answer(text)
+
     def ask(self, text, typed=False, quiet=False, source=None):
         """Start a normal turn as if the user had said text. typed=True: typed in the window (spoken only when
         config chat.read_aloud is on, the default). quiet=True: never spoken (e.g. from the phone, merope/telegram.py).
         source: the chat event's source label ("typed", "voice", "telegram")."""
+        if self._answer_ask(text, source or ("typed" if typed else "app")):
+            return
         threading.Thread(target=self.turn, args=(text,), kwargs={"typed": typed, "quiet": quiet, "source": source},
                          daemon=True).start()
 
@@ -611,7 +627,10 @@ class App(UiHost):
             except Exception:  # noqa: BLE001
                 self.recorder._stream = None
         if self.recorder and not self.recorder._stream:
-            self.cancel()
+            if self._asking():
+                self.speaker.interrupt()   # a task waits on her question: the words answer it, don't cancel it
+            else:
+                self.cancel()
             try:
                 self.recorder.start()
             except Exception as e:  # noqa: BLE001 - no microphone: say so instead of failing silently
@@ -648,11 +667,18 @@ class App(UiHost):
         for m in next_pill_marks(items, getattr(shot, "width", 0) or 1920):
             self.fx.draw(m)
 
+    def _draw_kept(self, m):
+        """Draw a mark through the retention rules (merope/retention.py: walkthrough clear, beat and crowding caps)."""
+        r = getattr(self, "retention", None)
+        (r.draw if r is not None else self.fx.draw)(m)
+
     def cancel(self):
         self.turn_id += 1
         pending.clear()   # superseded or stopped by the user: nothing is waiting for an answer
         self.speaker.interrupt()
         self.fx.clear()
+        if getattr(self, "retention", None) is not None:
+            self.retention.reset()
         self.set_state("idle")
         end = self._chat_end
         if end is not None:
@@ -664,6 +690,8 @@ class App(UiHost):
         if self.paused or not str(text or "").strip():
             return
         self.last_activity = time.time()
+        if self._answer_ask(text, "voice"):
+            return
         self.cancel()   # like pressing push-to-talk: stop speech, clear the drawing
         threading.Thread(target=self._from_audio, args=(None, started or time.perf_counter()),
                          kwargs={"text": text, "stt_s": stt_s}, daemon=True).start()
@@ -703,6 +731,8 @@ class App(UiHost):
         if not text:
             self.set_state("idle")
             self._silent_mic_hint(audio)
+            return
+        if self._answer_ask(text, "voice"):
             return
         self.turn(text, started=released, stt_s=stt_s)
 
@@ -791,7 +821,7 @@ class App(UiHost):
             persona_block, persona_now = comp.prompt_block(plan["notes"]), ""
         prompt_extra = "\n\n".join(x for x in [persona_block, self.tools.prompt_section()] +
                                     [_extra(f) for f in self._prompt_extras] if x)
-        next_on = bool(self.cfg.get("chat", {}).get("next_steps", True))
+        next_on = next_steps_on(self.cfg)   # off by default: no NEXT_HINT, no pills
         system = system_for(coords, prompt_extra, next_steps=next_on, first_line=comp.first_line(lead["key"]))
         now_lines = [x for x in [persona_now] + [_extra(f) for f in getattr(self, "_dynamic_extras", [])] if x]
         if now_lines:   # what changes every turn rides with the message, so the system prompt stays the same
@@ -840,9 +870,9 @@ class App(UiHost):
             """Draw each (delay, mark) now or when its word comes; a cancelled turn draws nothing more."""
             for delay, m in planned:
                 if delay <= 0.02:
-                    self.fx.draw(m)
+                    self._draw_kept(m)
                     continue
-                tm = threading.Timer(delay, lambda m=m: None if cancelled() else self.fx.draw(m))
+                tm = threading.Timer(delay, lambda m=m: None if cancelled() else self._draw_kept(m))
                 tm.daemon = True
                 tm.start()
 
@@ -982,6 +1012,7 @@ class App(UiHost):
             timing["marks"] += 1
             drawn.append(val)
             i = topic_line(val, max(len(lines) - 1, 0))
+            val["beat"] = f"{my_id}.{i}"   # each SAY line is a beat (merope/retention.py caps and fades by it)
             with lock:
                 now = i in spoken
                 if not now:
@@ -1079,7 +1110,7 @@ class App(UiHost):
             left = [m for ms in pending.values() for m in ms]
             pending.clear()
         for m in left:
-            self.fx.draw({k: v for k, v in m.items() if k != "at"})
+            self._draw_kept({k: v for k, v in m.items() if k != "at"})
         if timing["marks"]:
             self.chat("marks", turn=my_id, count=timing["marks"], marks=drawn,
                       image=shot.images[0][0] if shot.images else None)

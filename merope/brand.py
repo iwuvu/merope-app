@@ -25,6 +25,35 @@ INK = "#1C1E24"            # text on paper
 
 DEFAULT_COLOR = STARLIGHT
 
+# ---------------------------------------------------------------------------------------------- flat bubble
+# One flat style for every bubble, caption plate, card and rail row in the overlay process: a solid fill, a 1 px
+# hairline, radius 10. No gradients, no glow, no drop shadows. (QML: Theme.qml bubble*.)
+BUBBLE_FILL = "#111113"
+BUBBLE_ALPHA = 0.96                  # overlays sit on anything: almost opaque
+BUBBLE_BORDER = (255, 255, 255, 26)  # rgba(255,255,255,0.10)
+BUBBLE_RADIUS = 10.0
+BUBBLE_TEXT = "#E9E9EC"
+
+
+def bubble_fill(alpha=1.0) -> QColor:
+    return qc(BUBBLE_FILL, BUBBLE_ALPHA * alpha)
+
+
+def bubble_border(alpha=1.0) -> QColor:
+    c = QColor(*BUBBLE_BORDER)
+    c.setAlphaF(c.alphaF() * max(0.0, min(1.0, alpha)))
+    return c
+
+
+def draw_bubble(p: QPainter, rect: QRectF, alpha=1.0, radius=None):
+    """The flat bubble: solid #111113 fill and a 1 px hairline, radius 10 (or the given radius)."""
+    r = BUBBLE_RADIUS if radius is None else radius
+    p.save()
+    p.setPen(QPen(bubble_border(alpha), 1))
+    p.setBrush(bubble_fill(alpha))
+    p.drawRoundedRect(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), r, r)
+    p.restore()
+
 
 def qc(hex_or_color, alpha=None) -> QColor:
     c = QColor(hex_or_color)

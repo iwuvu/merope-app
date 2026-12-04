@@ -122,9 +122,6 @@ class Rail(unittest.TestCase):
         for c in rail.cards.values():
             c["t_in"] -= 1.0
             c["t_state"] -= 1.0
-            for r in c["rows"].values():
-                r["t_in"] -= 1.0
-                r["t_change"] -= 1.0
         img = QImage(rail.size(), QImage.Format_ARGB32_Premultiplied)
         img.fill(0xFF1B2030)
         rail.render(img)

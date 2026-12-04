@@ -557,7 +557,7 @@ class Suggestions(unittest.TestCase):
         return app, r
 
     def test_gate_and_show(self):
-        app, r = self.runner({"jobs": {}, "proactive": {"morning": True}})
+        app, r = self.runner({"jobs": {"suggest_tasks": True}, "proactive": {"morning": True}})
         now = dt.datetime(2026, 11, 28, 9, 0)
         self.assertFalse(r.suggest_due(now, 5))                  # the greeting hasn't happened yet
         r.state["morning_last_day"] = "2026-11-28"
@@ -578,19 +578,18 @@ class Suggestions(unittest.TestCase):
         self.assertEqual(q, "Ideas for today")
         self.assertIn("Build a Portuguese phrase sheet", a)
         buttons = [m for m in app.fx.marks if m["type"] == "button"]
-        self.assertEqual(len(buttons), 4)
-        self.assertTrue(all(b["action"] == "ask" and b["value"].startswith(proactive.SUGGEST_PREFIX) for b in buttons))
-        self.assertTrue(buttons[0]["text"].startswith("Do it: "))
+        self.assertEqual(buttons, [])                            # no "Do it" buttons over the screen any more
         self.assertTrue(r.box.shown_today())
         self.assertFalse(r.suggest_due(now, 5))                  # once a day
-        # clicking a Do it button asks Merope to start the job and marks the idea
+        # an old "Start a background job" ask still marks the idea
         app.suggestion_box = r.box
-        proactive.handle_button(app, {"event": "button", "action": "ask", "value": buttons[0]["value"]})
-        self.assertEqual(app.asked, [buttons[0]["value"]])
+        value = proactive.SUGGEST_PREFIX + r.box.items()[0]["title"]
+        proactive.handle_button(app, {"event": "button", "action": "ask", "value": value})
+        self.assertEqual(app.asked, [value])
         self.assertEqual(len(r.box.items()), 3)
 
     def test_greeting_off_still_suggests(self):
-        app, r = self.runner({"jobs": {}, "proactive": {"morning": False}})
+        app, r = self.runner({"jobs": {"suggest_tasks": True}, "proactive": {"morning": False}})
         self.assertTrue(r.suggest_due(dt.datetime(2026, 11, 28, 9, 0), 5))
 
     def test_do_suggestion_starts_a_job(self):

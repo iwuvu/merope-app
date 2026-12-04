@@ -24,6 +24,7 @@ import traceback
 
 from . import capture
 from . import driveverify as V
+from . import takeover as T
 from .tools import Tool
 
 ELEMENT_ACTIONS = {"click_element", "right_click_element", "double_click_element", "fill_element", "scroll_element"}
@@ -401,6 +402,11 @@ class Driver:
         self._raw_b64 = None              # the step's screenshot without marks (scroll compensation)
         dcfg = (getattr(app, "cfg", None) or {}).get("drive", {})
         self.preview_s = float(dcfg.get("preview_s", 0.7))
+        self.learn = bool(dcfg.get("learn_from_takeover", True))   # take over and teach (merope/takeover.py)
+        self.watch = None                 # takeover.TakeoverWatch while the user may lead
+        self.talk = None                  # takeover.CursorTalk: step labels beside the cursor
+        self.taught: list[str] = []       # "you showed me: ..." lines
+        self.demo_dir = None              # tests: where demo files go (default data/demos)
         self.snap = bool(dcfg.get("snap", True)) and (getattr(app, "cfg", None) or {}).get("vision", {}).get(
             "snap_to_controls", True)
 
@@ -1073,11 +1079,14 @@ class Driver:
     def _rail_step(self, label, state="run"):
         if state == "run":
             self.rail_steps.append({"id": str(len(self.rail_steps)), "label": label[:90], "state": "run"})
+            if self.talk is not None:
+                self.talk.say(label)
         elif self.rail_steps:
             self.rail_steps[-1]["state"] = state
             if label:
                 self.rail_steps[-1]["label"] = label[:90]
-        self.rail(line="Your mouse and keys are paused while I drive. Esc stops me." if self.blocker else
+        self.rail(line="Click or type to take over and show me; Esc stops me." if self.watch is not None else
+                  "Your mouse and keys are paused while I drive. Esc stops me." if self.blocker else
                   "Driving: Esc or moving the mouse stops me")
 
     def _escape(self):
@@ -1109,22 +1118,91 @@ class Driver:
             pass
         return ""
 
+    def _make_blocker(self):
+        from .inputblock import InputBlocker
+        return InputBlocker(on_escape=self._escape, max_s=self.max_steps * 30.0).start()
+
+    def _make_watch(self):
+        return T.TakeoverWatch(locate=lambda x, y: T.element_at(x, y, self.p),
+                               focused=lambda: T.focused_element(self.p)).start_worker()
+
+    # ------------------------------------------------------------------ halo, take over and teach
+    def _halo(self, step=0, label=""):
+        """The halo round the window she works in (the foreground window when it isn't ours), else the screen."""
+        rect = None
+        try:
+            fg = self.p.foreground()
+            if fg and not self.p.is_own_window(fg):
+                rect = getattr(fg, "rect", None)
+        except Exception:  # noqa: BLE001
+            pass
+        T.halo(getattr(self.app, "fx", None), True, rect, label, step)
+
+    def _leading(self) -> bool:
+        return self.watch is not None and self.watch.leading
+
+    def _follow_user(self, step) -> bool:
+        """The user took over: wait while they lead (the hook lets their input through), then record what they
+        showed and go on from the screen as it is. False when they stopped the drive meanwhile."""
+        if not self._leading():
+            return True
+        self._halo(step, T.LEAD_LABEL)
+        self.rail(line="You're leading, I'm watching. I go on when you stop for a few seconds; Esc stops me.")
+        while not self.watch.idle() and not self.cancelled():
+            time.sleep(0.1)
+        self._lesson_done()
+        return not self.cancelled()
+
+    def _lesson_done(self):
+        w = self.watch
+        if w is None:
+            return
+        evs = w.finish()
+        if self.blocker is not None:
+            self.blocker.leading = False
+        self.next_shot, self.shot_gray = None, None     # the screen changed under her: look again
+        if not evs:
+            return
+        line = T.summary(evs)
+        try:
+            path = T.save_demo(self.goal, evs, self.demo_dir)
+            print(f"[drive] the user's demo: {path}", flush=True)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+        if line:
+            self.taught.append(line)
+            self.log.append(f"(the user took over and {line[4:]}; go on from the screen as it is now)")
+            self.vlog.line(taught=line)
+
     def run(self) -> str:
         block = ((getattr(self.app, "cfg", None) or {}).get("drive") or {}).get("block_input", True)
         if block:
             try:
-                from .inputblock import InputBlocker
-                self.blocker = InputBlocker(on_escape=self._escape, max_s=self.max_steps * 30.0).start()
+                self.blocker = self._make_blocker()
                 self.cancelled = (lambda c=self.cancelled: self.esc or c())
             except Exception:  # noqa: BLE001 - no block: the old take-back rule still protects the user
                 traceback.print_exc()
                 self.blocker = None
+        if self.blocker is not None and self.learn:
+            try:
+                self.watch = self._make_watch()
+                self.blocker.on_user = self.watch.feed
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+                self.watch = None
+        fx = getattr(self.app, "fx", None)
+        self.talk = T.CursorTalk(fx)
         self._fx_act(on=True)
         try:
+            self._halo(0)
             return self._run()
         finally:
+            T.halo(fx, False)
             self._fx_act(on=False)
+            if self.watch is not None:
+                self.watch.stop()
             if self.blocker:
+                self.blocker.on_user = None
                 self.blocker.stop()
                 self.blocker = None
 
@@ -1139,8 +1217,11 @@ class Driver:
         step = 0
         while step < self.max_steps:
             step += 1
+            if not self._follow_user(step):
+                return self._end(f"Stopped by the user after {step - 1} steps.", "UserTookOver")
             if self.cancelled():
                 return self._end(f"Stopped by the user after {step - 1} steps.", "UserTookOver")
+            self._halo(step)
             if self._user_took_mouse():
                 return self._end(f"Stopped after {step - 1} steps because you moved the mouse.", "UserTookOver")
             who = self._elevated_fg()
@@ -1158,6 +1239,9 @@ class Driver:
                 continue
             if self.cancelled():
                 return self._end(f"Stopped by the user after {step - 1} steps.", "UserTookOver")
+            if self._leading():         # the user took over while she was thinking: this reply is stale
+                step -= 1
+                continue
             try:
                 a = parse_action(reply)
             except ValueError as e:
@@ -1213,6 +1297,10 @@ class Driver:
             if res == "stopped":
                 self._rail_step("", "fail")
                 return self._end(f"Stopped by the user after {step - 1} steps.", "UserTookOver")
+            if self._leading():         # the user took over mid-step: no check, they lead from here
+                self._rail_step("", "done")
+                self.log.append(f"{step}. {res} (then the user took over)")
+                continue
             if a["action"] not in NO_CHECK:
                 try:
                     ok, why = self._check(a, shot, step)
@@ -1242,6 +1330,8 @@ class Driver:
 
     def _end(self, msg, ending="Failed"):
         from . import winput
+        if self.watch is not None and (self.watch.leading or self.watch.events):
+            self._lesson_done()         # she stopped while the user led: keep what they showed
         try:
             winput.release_modifiers()
         except Exception:  # noqa: BLE001
@@ -1258,6 +1348,8 @@ class Driver:
         self.vlog.line(ending=ending, message=first, evidence=self.evidence[-6:])
         tail = "\n".join(self.log[-LOG_KEEP:])
         ev = ("\nEvidence:\n" + "\n".join(f"- {e}" for e in self.evidence[-6:])) if self.evidence else ""
+        if self.taught:
+            ev += ("\nEvidence:" if not self.evidence else "") + "".join(f"\n- {t}" for t in self.taught[-3:])
         return f"ending: {ending}\n{msg}{ev}" + (f"\nActions:\n{tail}" if tail else "")
 
 
@@ -1320,10 +1412,44 @@ def drive(args, ctx):
         winput.focus_window(_pending_target["hwnd"])
     _pending_target.clear()
     try:
-        return Driver(app, goal.strip()[:500], steps, cancelled, ctx.get("text") or "").run()
+        d = Driver(app, goal.strip()[:500], steps, cancelled, ctx.get("text") or "")
+        _knowhow_head_start(app, d)
+        out = d.run()
+        _ladder_note(app, d, out, ctx)
+        return out
     finally:
         winput.release_modifiers()
         app.set_state("thinking")
+
+
+_ELEMENT = re.compile(r'\w+_element \[\d+\] (\w+) "([^"]*)"')
+
+
+def _ladder_note(app, d, out, ctx):
+    """Count the drive on the skill ladder (merope/tiers/ladder.py, Tier 4) with the UIA/AX names of the controls it
+    clicked (they become the accessibility route after 2 OK runs). Never raises."""
+    try:
+        from .tiers import ladder
+        els = [f"{role}:{name}" for role, name in _ELEMENT.findall("\n".join(d.log)) if name.strip()]
+        ending = getattr(d, "ending", "") or ""
+        app_name = str(getattr(getattr(d, "fg", None), "app", "") or "")
+        ladder.note_task(app, ladder.slug(d.goal), 4, ending == "Finished", ending,
+                         {"elements": els, "why": str(out).split("\n", 2)[1][:200] if "\n" in str(out) else "",
+                          "evidence": list(d.evidence[-6:]), "steps": list(d.log[-12:])},
+                         app_name=app_name, cancelled=(ctx or {}).get("cancelled"), user_text=d.user_text or d.goal)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+
+
+def _knowhow_head_start(app, d):
+    """What she learned before about this kind of task (merope/knowhow.py) rides in the drive's first actions log."""
+    try:
+        from . import knowhow
+        line = knowhow.head_start(app, d.goal + " " + (d.user_text or ""))
+        if line:
+            d.log.append("0. " + line)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
 
 
 def guard_drive(args, ctx, g):
@@ -1336,12 +1462,17 @@ def guard_drive(args, ctx, g):
     return v
 
 
-ROUTER = ("To act on the PC, take the first way that fits: 1) a connected app tool (mail, Google); 2) do_app (app "
-          "recipes: WhatsApp send_file/send_text/open_chat, files find/reveal/open/copy_to_clipboard, app "
-          "launch/focus/close, mail); 3) shell_exec and the file tools; 4) browser for websites; 5) drive only for "
-          "a step that needs the screen. Never script clicks or keys from the shell (SendKeys, AppActivate, osascript "
-          "keystroke, System Events, cliclick, nircmd, AutoHotkey). Say something is done only when a tool result "
-          "proves it (OK / Finished with evidence); otherwise say what happened and what is left.")
+ROUTER = ("To act on the PC, take the first way that fits (APIs before the screen): 1) a connected MCP/API via use_api "
+          "(see 'Tools you can call directly'; mail, Google, WhatsApp link); 2) do_app (app recipes: WhatsApp send_file/send_text/open_chat, files "
+          "find/reveal/open/copy_to_clipboard, app launch/focus/close, mail; they use the OS's own named controls); "
+          "3) the OS's own ways: file tools for files, URL schemes and app launch for opening things, and on Windows "
+          "PowerShell cmdlets/COM, on the Mac AppleScript/JXA app commands, via shell_exec; 4) browser for websites; "
+          "5) drive only for a step that needs the screen. Plain shell scripting is the last resort, not the first. "
+          "Never script clicks or keys from the shell (SendKeys, AppActivate, osascript keystroke, System Events, "
+          "cliclick, nircmd, AutoHotkey). Never call a task off because a name, choice or step is unclear or a "
+          "result says NEEDS YOU: ask with ask_user (give the candidates as options, e.g. 'Do you mean الوارث?') "
+          "and go on with the answer. Say something is done only when a tool result proves it (OK / Finished with "
+          "evidence); otherwise say what happened and what is left.")
 
 
 def router_line() -> str:

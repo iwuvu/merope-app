@@ -216,7 +216,7 @@ Page {
                 icon: "bolt"
                 title: "Suggest agent tasks"
                 subtitle: "Each morning, a few ideas for jobs under the notch and on the Jobs page, from what Merope knows about you"
-                checked: (Config.revision, Config.get("jobs.suggest_tasks", true)) === true
+                checked: (Config.revision, Config.get("jobs.suggest_tasks", false)) === true
                 onToggled: (on) => Config.set("jobs.suggest_tasks", on)
             }
         }

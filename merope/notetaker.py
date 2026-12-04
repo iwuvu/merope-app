@@ -58,6 +58,7 @@ class Notes:
         self.root = Path(root or NOTES)
         self.lock = threading.Lock()
         self.session = None           # {"dir", "topic", "focus", "who", "started", "entries": [...]}
+        self.listeners = []           # fn(extract dict) after each followed turn (merope/progress.py)
         self._load_active()
 
     # ---- session ------------------------------------------------------------------------------------------
@@ -163,6 +164,11 @@ class Notes:
         except Exception as e:  # noqa: BLE001
             print(f"[notes] {e}", flush=True)
             return
+        for fn in list(self.listeners):
+            try:
+                fn(d)
+            except Exception as e:  # noqa: BLE001
+                print(f"[notes] listener: {e}", flush=True)
         if not d.get("question") and not d.get("slip"):
             return
         img = None

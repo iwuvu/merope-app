@@ -166,6 +166,7 @@ class NextSteps(unittest.TestCase):
 
     def test_backend_shows_pills_only_under_newest_finished_reply(self):
         app = make_app()
+        app.cfg.setdefault("chat", {})["next_steps"] = True   # off by default; this checks the pills when on
         store = ChatStore(app, None, clock=Clock())
         be = ChatBackend(app, store)
         for t in (1, 2):
@@ -190,7 +191,7 @@ class NextSteps(unittest.TestCase):
         from merope import extras
         rows = [r for g in extras.general_schema(make_app()) for r in g["rows"]]
         row = next(r for r in rows if r.get("key") == "chat.next_steps")
-        self.assertEqual((row["type"], row["default"], row["title"]), ("toggle", True, "Suggest next steps"))
+        self.assertEqual((row["type"], row["default"], row["title"]), ("toggle", False, "Suggest next steps"))
 
 
 # ================================================================================================ 2. edit_typed
@@ -366,6 +367,7 @@ class Drawings(unittest.TestCase):
     def test_chat_page_renders_pills_card_and_viewer(self):
         MESSAGES.clear()
         app = make_app()
+        app.cfg.setdefault("chat", {})["next_steps"] = True   # the pills are off by default
         app.chats.folder = Path(self.tmp.name)
         shell = create_shell(app, native=False)
         win = shell.main

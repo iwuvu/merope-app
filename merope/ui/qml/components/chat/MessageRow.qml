@@ -36,10 +36,9 @@ Item {
     signal askRequested(string text)
     signal drawingOpened()
 
-    // WhatsApp's dark palette
-    readonly property color outFill: "#005C4B"
-    readonly property color inFill: "#202C33"
-    readonly property color ink: "#E9EDEF"
+    // the one flat bubble (Theme.bubble*): solid fill, hairline, radius 10; no gradient, glow or shadow
+    readonly property color fill: Theme.bubbleFill
+    readonly property color ink: Theme.bubbleText
     readonly property color meta: "#8696A0"
     readonly property color tick: "#53BDEB"
 
@@ -71,8 +70,10 @@ Item {
         y: 2
         width: dayText.implicitWidth + 24
         height: visible ? 24 : 0
-        radius: 8
-        color: "#182229"
+        radius: Theme.bubbleRadius
+        color: row.fill
+        border.width: 1
+        border.color: Theme.bubbleBorder
         Text {
             id: dayText
             anchors.centerIn: parent
@@ -92,8 +93,10 @@ Item {
         y: dayChip.visible ? dayChip.height + 12 : 2
         width: Math.min(noteText.implicitWidth + 24, row.width - 80)
         height: noteText.implicitHeight + 10
-        radius: 8
-        color: "#182229"
+        radius: Theme.bubbleRadius
+        color: row.fill
+        border.width: 1
+        border.color: Theme.bubbleBorder
         Text {
             id: noteText
             anchors.centerIn: parent
@@ -186,26 +189,6 @@ Item {
                 font: speaker.font
             }
 
-            // the tail: a small corner triangle on the first bubble of a run
-            Canvas {
-                id: tail
-                visible: row.first
-                width: 8
-                height: 13
-                x: row.isUser ? bubble.x + bubble.width - 1 : bubble.x - width + 1
-                y: 0
-                onPaint: {
-                    const g = getContext("2d")
-                    g.reset()
-                    g.fillStyle = row.isUser ? row.outFill : row.inFill
-                    g.beginPath()
-                    if (row.isUser) { g.moveTo(0, 0); g.lineTo(width, 0); g.lineTo(0, height) }
-                    else { g.moveTo(width, 0); g.lineTo(0, 0); g.lineTo(width, height) }
-                    g.closePath()
-                    g.fill()
-                }
-            }
-
             Rectangle {
                 id: bubble
                 readonly property bool showName: !row.isUser && row.first && row.name !== ""
@@ -222,10 +205,10 @@ Item {
                 x: row.isUser ? row.width - width - 8 : row.inset
                 width: wantW
                 height: wantH
-                radius: 8
-                topLeftRadius: !row.isUser && row.first ? 0 : 8
-                topRightRadius: row.isUser && row.first ? 0 : 8
-                color: row.isUser ? row.outFill : row.inFill
+                radius: Theme.bubbleRadius
+                color: row.fill
+                border.width: 1
+                border.color: Theme.bubbleBorder
                 Behavior on width {
                     enabled: row.animate && !Theme.reducedMotion
                     SpringAnimation { spring: Theme.springs.content.spring; damping: Theme.springs.content.damping; epsilon: 0.3 }

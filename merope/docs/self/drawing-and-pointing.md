@@ -60,6 +60,9 @@ whose content scrolled out of view fades out. Config `overlay.scroll_follow` (on
 - The **Clear** pill under the notch (only while something is drawn) erases everything.
 - Esc erases drawings too (and stops speech and the turn).
 - Each drawing is also saved in Chat as "Drew N marks"; click it to see it large.
+- Walkthroughs show one step at a time: a new step clears the last one's marks but keeps the small numbered badges.
+- While I explain with a picture, at most 3 spoken beats of marks stay; older ones fade. If my marks would cover more
+  than about a third of the screen, the oldest beat fades too. Cards, figures, badges and anything marked to keep stay.
 
 Where: Settings › Cursor › Drawings › Clear drawings after [settings/cursor]
 

@@ -16,7 +16,7 @@ Page {
     readonly property bool empty: !messages || messages.count === 0
     readonly property bool busy: chat ? chat.busy : false
     readonly property bool readAloud: (Config.revision, Config.get("chat.read_aloud", true))
-    readonly property bool nextSteps: (Config.revision, Config.get("chat.next_steps", true))
+    readonly property bool nextSteps: (Config.revision, Config.get("chat.next_steps", false))
     readonly property string talkKey: Merope.hotkeys["push_to_talk"] || "right ctrl"
     readonly property int column: Math.min(860, width - 2 * Theme.pagePadding)
     property bool settled: false

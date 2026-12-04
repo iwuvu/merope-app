@@ -217,6 +217,11 @@ def create_shell(app, geometry_path=None, native=True):
         register_integrations(app)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
+    from .wa_link_backend import register as register_whatsapp  # WhatsApp as a linked device (merope/wa_bridge.py)
+    try:
+        register_whatsapp(app)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     from .shell import Shell
     app.shell = Shell(app, geometry_path=geometry_path, native=native)
     return app.shell

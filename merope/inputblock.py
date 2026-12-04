@@ -64,6 +64,9 @@ class InputBlocker:
         self._kp = HOOKPROC(self._kb)
         self._mp = HOOKPROC(self._mouse)
         self._t0 = 0.0
+        self.on_user = None      # takeover.TakeoverWatch.feed: the user's real input; True = they lead now
+        self.leading = False     # the user leads (take over and teach): their input passes, Esc still stops
+        self._held = set()
 
     # ---- decisions (pure, testable)
     def decide_key(self, vk: int, extra: int, down: bool) -> str:
@@ -72,10 +75,10 @@ class InputBlocker:
             return "pass"
         if vk == VK_ESCAPE:
             return "escape" if down else "pass"
-        return "block"
+        return "pass" if self.leading else "block"
 
     def decide_mouse(self, extra: int) -> str:
-        if extra == self.sig or self.paused or self._expired():
+        if extra == self.sig or self.paused or self._expired() or self.leading:
             return "pass"
         return "block"
 
@@ -87,7 +90,10 @@ class InputBlocker:
         if code >= 0:
             try:
                 k = ctypes.cast(lparam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
-                d = self.decide_key(k.vkCode, k.dwExtraInfo, wparam in (WM_KEYDOWN, WM_SYSKEYDOWN))
+                down = wparam in (WM_KEYDOWN, WM_SYSKEYDOWN)
+                if self.on_user is not None and k.dwExtraInfo != self.sig and not self.paused:
+                    self._observe_key(k.vkCode, k.scanCode, k.flags, down)
+                d = self.decide_key(k.vkCode, k.dwExtraInfo, down)
                 if d == "escape":
                     if not self.escaped:
                         self.escaped = True
@@ -105,12 +111,31 @@ class InputBlocker:
         if code >= 0:
             try:
                 m = ctypes.cast(lparam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
+                if self.on_user is not None and m.dwExtraInfo != self.sig and not self.paused:
+                    self._observe_mouse(wparam, m.pt.x, m.pt.y, m.flags, m.mouseData)
                 if self.decide_mouse(m.dwExtraInfo) == "block":
                     self.blocked_count += 1
                     return 1
             except Exception:  # noqa: BLE001
                 pass
         return user32.CallNextHookEx(None, code, wparam, lparam)
+
+    def _observe_key(self, vk, scan, flags, down):
+        from . import takeover as T
+        try:
+            if self.on_user(**T.win_key(vk, scan, flags, down, self._held, T.win_char_of)):
+                self.leading = True
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _observe_mouse(self, msg, x, y, flags, data):
+        from . import takeover as T
+        try:
+            kw = T.win_mouse(msg, x, y, flags, data)
+            if kw and self.on_user(**kw):
+                self.leading = True
+        except Exception:  # noqa: BLE001
+            pass
 
     def _run(self):
         self.tid = kernel32.GetCurrentThreadId()

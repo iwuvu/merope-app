@@ -41,7 +41,11 @@
     "words": [],
     "consented": false
   },
+  "chat": {
+    "next_steps": false
+  },
   "jobs": {
+    "suggest_tasks": false,
     "connections": [
       {
         "name": "browser",
@@ -96,5 +100,8 @@
     "bots": [],
     "owner": null,
     "notify": true
+  },
+  "whatsapp": {
+    "bridge": "auto"
   }
 }

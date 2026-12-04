@@ -700,10 +700,8 @@ class ChatBackend(QObject):
             self.currentSessionChanged.emit()
 
     def _next_steps_on(self) -> bool:
-        try:
-            return bool(self.app.cfg.get("chat", {}).get("next_steps", True))
-        except Exception:  # noqa: BLE001
-            return True
+        from ..protocol import next_steps_on
+        return next_steps_on(getattr(self.app, "cfg", None))
 
     def _image_url(self, rel) -> str:
         if not rel or not self.store.folder:

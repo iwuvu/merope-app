@@ -38,3 +38,4 @@ TitleBar 1.0 TitleBar.qml
 Toast 1.0 Toast.qml
 ToastHost 1.0 ToastHost.qml
 ToggleRow 1.0 ToggleRow.qml
+WhatsAppLink 1.0 WhatsAppLink.qml

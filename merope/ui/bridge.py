@@ -506,6 +506,28 @@ class ConsentQueue(QObject):
             done.wait()
         return box.get("r", "deny")
 
+    def request_ask(self, question, options=()) -> tuple:
+        """A question card (kind "ask"): option buttons and a text box. Non-blocking: returns (id, event, box);
+        box["r"] gets the answer text ("" = cancelled). merope/askuser.py waits on it and also answers it by voice."""
+        rid = uuid.uuid4().hex[:10]
+        done, box = threading.Event(), {}
+        self._waits[rid] = (done, box)
+        item = {"id": rid, "kind": "ask", "title": str(question), "detail": "", "allowLabel": "",
+                "options": [str(o) for o in (options or ()) if str(o).strip()][:6], "canAlways": False,
+                "canLater": False}
+        if _on_gui_thread():
+            self._push(item)
+        else:
+            self._invoke(self._push, item)
+        return rid, done, box
+
+    def close_ask(self, rid: str, text: str = ""):
+        """Answer a question card from any thread (voice reply, cancel)."""
+        if _on_gui_thread():
+            self.answer(rid, "say:" + str(text))
+        else:
+            self._invoke(self.answer, rid, "say:" + str(text))
+
     def _push(self, item):
         self._queue.append(item)
         self.changed.emit()
@@ -515,7 +537,9 @@ class ConsentQueue(QObject):
     @Slot(str, str)
     def answer(self, rid: str, result: str):
         item = next((x for x in self._queue if x["id"] == rid), {})
-        if result not in ("allow", "always", "deny", "notnow") or (result == "notnow" and not item.get("canLater")):
+        if item.get("kind") == "ask" or (not item and rid in self._waits and str(result).startswith("say:")):
+            result = str(result)[4:] if str(result).startswith("say:") else ""
+        elif result not in ("allow", "always", "deny", "notnow") or (result == "notnow" and not item.get("canLater")):
             result = "deny"
         self._queue = [x for x in self._queue if x["id"] != rid]
         done, box = self._waits.pop(rid, (None, None))

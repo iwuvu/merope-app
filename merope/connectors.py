@@ -164,9 +164,11 @@ def add_connector(args: dict, ctx: dict | None = None, *, app=None) -> str:
             f"sign-in, its page says how: {r.get('repo_url') or ''}")
 
 
-PROMPT = ("Before driving an app's screen for a task, call find_connector with the app's name: a free local "
-          "connector or public API is faster and surer than clicking. If one is 'ready to add', offer it with "
-          "add_connector (the user approves), then use it through start_job.")
+PROMPT = ("For any task, first use what is already connected: call use_api with a tool from 'Tools you can call "
+          "directly' (the user never has to name it). Only when nothing there fits, and before driving an app's "
+          "screen, call find_connector with the app's name: a free local connector or public API is faster and "
+          "surer than clicking. If one is 'ready to add', offer it with add_connector (the user approves), then "
+          "call it with use_api.")
 
 
 def setup(app):

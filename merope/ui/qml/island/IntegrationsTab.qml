@@ -51,6 +51,11 @@ Item {
                 font.pixelSize: Theme.small
                 color: Theme.textTertiary
             }
+            WhatsAppLink {   // WhatsApp as a linked device (merope/ui/wa_link_backend.py)
+                width: parent.width
+                visible: tab.visited
+                backend: tab.visited ? Peek.backend("whatsapp-link") : null
+            }
             Loader {
                 id: listLoader
                 width: parent.width

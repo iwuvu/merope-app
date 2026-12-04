@@ -45,6 +45,9 @@ BUILTIN_ACTIONS: list[dict[str, Any]] = [
      "shortcut": None, "tier_badge": 3, "group": "Merope",
      "params": {"app": {"type": "string", "required": True}, "element": {"type": "string", "required": True},
                 "value": {"type": "string"}}},
+    {"action_id": "merope.whatsapp_link", "verb": "Link WhatsApp",
+     "label": "Link WhatsApp as a device (scan a QR from your phone); sends then skip the screen",
+     "shortcut": None, "tier_badge": 1, "group": "Merope"},
 ]
 
 
@@ -239,6 +242,11 @@ class Orchestrator:
                     if not fn:
                         raise RpcError("discovery is not installed", code=-32601) from None
                     return fn(target)
+            if aid == "merope.whatsapp_link":     # merope/wa_bridge.py; the same QR as Settings > Integrations
+                from . import wa_bridge
+                b = wa_bridge.get()
+                ok, msg = b.link()
+                return {"ok": ok, "message": msg, "status": b.status(), "qr_png": b.qr().get("png", "")}
             if aid == "merope.ax_action":
                 return self.ax_action(params.get("params") or {}, bool(params.get("dry_run")))
             if aid == "merope.record_desktop":

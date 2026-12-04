@@ -13,8 +13,8 @@ on stdout. `python -m merope.fx --assets` only writes merope/assets/ (icon PNGs 
     {"op":"card","q":"...","a":"..."}                      add a turn to the dock
     {"op":"job","id":"j1","title":"...","state":"Working","detail":"..."}   background job card in the dock
     {"op":"job_remove","id":"j1"}
-    {"op":"task","id":"j1","title":"...","who":"Merope","state":"Working","line":"...","plan":[...],"steps":[...]}
-                                                           side task rail (merope/fx_tasks.py)
+    {"op":"task","id":"j1","title":"...","who":"Merope","state":"Working","line":"...","steps":[...],"msgs":[...]}
+                                                           helpers dock + chat panel (merope/fx_tasks.py)
     {"op":"earcon","name":"agent-done"}                    short synthesized chime
     {"op":"ptt","down":true}                               push-to-talk held: left-drag draws a highlighter trail
     {"op":"hop"}                                           make the star hop
@@ -28,7 +28,7 @@ on stdout. `python -m merope.fx --assets` only writes merope/assets/ (icon PNGs 
     {"op":"draw","mark":{"type":"figure","preset":"atom"}}  3D figure (merope/fx3d.py); see PLUGINS.md
 
 Events: notch_click {rect: {x,y,w,h} physical px of the island}, card_click {index}, target_clicked,
-job_click {id}, button {action, value}, cleared (Clear pill), highlight_pending, highlight {strokes, bbox} (physical screen px),
+job_click {id}, sister_reply {id, text}, sister_answer {id, text}, button {action, value}, cleared (Clear pill), highlight_pending, highlight {strokes, bbox} (physical screen px),
 tray_open {page?}, tray_tour, tray_pause {paused}, tray_quit, card_closed {id} (a card's red dot),
 figure_pick {part, figure, x, y} (the user clicked a labelled part of a 3D figure; main.py starts a short turn).
 
@@ -69,6 +69,7 @@ from .fx_audio import Sounds
 from .fx_dust import Dust
 from .fx_scroll import Follower
 from .fx_tasks import TaskRail
+from .fx_halo import Halo
 from . import fx_cursor
 from . import fx_board
 from .oshelp import IS_MAC, nowin_dll
@@ -125,11 +126,10 @@ K = dict(
 # page through), SemiBold so it reads over anything.
 CAP = dict(bottom=48.0, font=18, weight=QFont.DemiBold, pad=(22.0, 13.0), line_gap=4.0, max_w=780.0, max_frac=0.7,
            unspoken=0.34, word_fade=0.32, show=0.26, words_out=0.14, words_in=0.22, words_in_delay=0.084,
-           hide=0.208, hold_min=1.5, hold_extra=1.0, rise=8.0, corner=18.0, plate=(9, 12, 36, 222),
-           border=(255, 255, 255, 28), shadow=(0, 0, 0, 82), shadow_blur=16.0, shadow_dy=6.0,
+           hide=0.208, hold_min=1.5, hold_extra=1.0, rise=8.0, corner=brand.BUBBLE_RADIUS,
            spring=(2 * math.pi / math.sqrt(280.0), 26.0 / (2 * math.sqrt(280.0))), max_lines=2, wps=2.6)
 # cursor bubble: pointing labels and job updates only (readable: Segoe UI Variable SemiBold 13; HeyClicky's is 11)
-B = dict(font=13, line=18.0, pad=(9.0, 5.0), corner=7.0, max_w=260.0)
+B = dict(font=13, line=18.0, pad=(9.0, 5.0), corner=brand.BUBBLE_RADIUS, max_w=260.0)
 # Merope's own motion numbers (BRAND.md): hop, twinkle, glints, Pleiades orbit
 M = dict(hop_dur=0.35, hop_h=9.0, tw_period=2.7, tw_amp=0.06, glint_every=(3.5, 8.0), glint_dur=0.55,
          orbit_period=2.6, orbit_rx=14.0, orbit_ry=5.5, orbit_tilt=-22.0, ring_star_period=2.4)
@@ -347,6 +347,27 @@ def native_setup(w: QWidget, click_through=True):
         style |= WS_EX_LAYERED | WS_EX_TRANSPARENT
     user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
     if _excluded():  # MEROPE_FX_CAPTURABLE=1 (debug) or config capturable shows the layer in screenshots
+        user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+    return hwnd
+
+
+def panel_setup(w: QWidget):
+    """A focusable overlay window (the dock's chat panel, fx_tasks.SisterPanel): on top, hidden from capture like
+    the rest of the overlay, but it takes the mouse and the keyboard (no WS_EX_NOACTIVATE, no click-through)."""
+    if IS_MAC:
+        w.setAttribute(Qt.WA_MacAlwaysShowToolWindow, True)
+        p = _plat()
+        p.set_topmost(w)
+        if _excluded():
+            p.exclude_from_capture(w, True)
+        try:
+            from .plat import mac
+            mac.activate_self()   # the overlay process must be active for the field to take keys
+        except Exception:  # noqa: BLE001
+            pass
+        return int(w.winId())
+    hwnd = int(w.winId())
+    if _excluded():
         user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
     return hwnd
 
@@ -1749,6 +1770,29 @@ def clear_pill_wanted(marks, dock_open=False) -> bool:
     return not dock_open and any(m.erase_at is None for m in marks)
 
 
+# ---- drawing retention (merope/retention.py decides; these only carry it out) ---------------------------------------
+def retain_tag(new, m: dict):
+    """Pieces of one mark remember its beat id and whether the user must keep it ("keep": true)."""
+    for mk in new:
+        mk.beat = str(m.get("beat") or "") or None
+        mk.keep = m.get("keep") is True
+
+
+def fade_beat(canvas, beat):
+    """Op fade_beat: the usual erase fade for every piece of one beat (badges and keep:true pieces stay)."""
+    if not beat:
+        return 0
+    ms = [m for m in canvas.marks if getattr(m, "beat", None) == str(beat) and not getattr(m, "keep", False)
+          and getattr(m, "kind", "") != "num"]
+    return canvas._erase(ms, time.perf_counter(), f"beat {beat} faded (more than 3 beats live or the screen crowded)")
+
+
+def clear_keep_badges(canvas):
+    """Op clear_keep: a walkthrough's next step - every piece goes except the numbered badges and keep:true ones."""
+    ms = [m for m in canvas.marks if getattr(m, "kind", "") != "num" and not getattr(m, "keep", False)]
+    return canvas._erase(ms, time.perf_counter(), "walkthrough: next step (badges kept)")
+
+
 class ButtonWindow(QWidget):
     """A real clickable pill (the canvas is click-through). Night glass, starlit edge, gold when chosen."""
     PAD = 14
@@ -2322,6 +2366,7 @@ class Canvas(QWidget):
                 mk.kind = t
                 mk.pinned = t in PINNED_TYPES or bool(inside)
                 mk.card = str(m.get("id") or "card") if t == "card" else (inside or None)
+            retain_tag(new, m)
             self._ride_turn_scroll([mk for mk in new if not mk.pinned])
 
     LAG_MAX = 0.35   # a word-timed mark ("sync") never waits longer than this behind earlier pieces
@@ -3364,20 +3409,9 @@ class Buddy(QWidget):
         r = QRectF(x, y, w, h)
         p.save()
         p.setOpacity(alpha * max(0.0, min(1.0, self.opacity)))
-        plate = QPainterPath()
-        plate.addRoundedRect(r, B["corner"], B["corner"])
-        glow = QColor(color)
-        glow.setAlphaF(0.45)
-        img, off = blurred(plate, glow, 3, self.devicePixelRatio())
-        p.drawImage(off, img)
-        g = QLinearGradient(r.topLeft(), r.bottomLeft())
-        g.setColorAt(0, qc(brand.INDIGO_2, 0.97))
-        g.setColorAt(1, qc(brand.INDIGO, 0.97))
-        p.fillPath(plate, QBrush(g))
-        p.setPen(QPen(qc(color, 0.6), 1))
-        p.drawPath(plate)
+        brand.draw_bubble(p, r, radius=B["corner"])   # flat: solid fill + hairline, no gradient or glow
         p.setFont(self.font)
-        p.setPen(qc(brand.STAR_CORE))
+        p.setPen(qc(brand.BUBBLE_TEXT))
         for i, s in enumerate(lines):
             p.drawText(QPointF(x + px, y + py + (i + 1) * B["line"] - 5), s)
         p.restore()
@@ -4189,20 +4223,9 @@ class Caption(QWidget):
         r = QRectF(self.width() / 2 - w / 2, self.base_y - h - 12 + rise, w, h)
         rad = min(CAP["corner"], h / 2)
         p.setOpacity(op)
-        tw, th = round(self.w.target), round(self.h.target)  # the shadow follows the settled size (cache hits)
-        img, off = shadow_of(QRectF(0, 0, tw, th), min(CAP["corner"], th / 2), CAP["shadow_blur"] / 2,
-                             CAP["shadow"][3], self.devicePixelRatio(), dy=CAP["shadow_dy"])
-        p.drawImage(off + QPointF(r.center().x() - tw / 2, r.bottom() - th), img)
-        plate = QPainterPath()
-        plate.addRoundedRect(r, rad, rad)
-        p.fillPath(plate, QColor(*CAP["plate"]))
-        acc = QColor(getattr(self, "accent", None) or "")
-        if acc.isValid():   # another companion speaking (op say color): a tint of their colour on the edge
-            acc.setAlpha(130)
-        p.setPen(QPen(acc if acc.isValid() else QColor(*CAP["border"]), 1))
-        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), max(0.0, rad - 0.5), max(0.0, rad - 0.5))
+        brand.draw_bubble(p, r, radius=rad)   # the flat plate: solid fill + hairline, no shadow
         p.setFont(self.font)
-        core = QColor(brand.STAR_CORE)
+        core = QColor(brand.BUBBLE_TEXT)
         # the line being replaced fades out (0.14 s)
         if self.prev is not None:
             page, words, t_out = self.prev
@@ -4418,17 +4441,17 @@ class StarHome(QWidget):
         bx, by = 66.0, cy - bh / 2
         box = QRectF(bx, by, bw, bh)
         path = QPainterPath()
-        path.addRoundedRect(box, 14, 14)
+        path.addRoundedRect(box, brand.BUBBLE_RADIUS, brand.BUBBLE_RADIUS)
         tail = QPainterPath()
         tail.moveTo(bx + 1, cy - 7)
         tail.lineTo(bx - 9, cy)
         tail.lineTo(bx + 1, cy + 7)
         tail.closeSubpath()
         path = path.united(tail)
-        p.setPen(QPen(qc(self.color, 0.7), 1.2))
-        p.setBrush(QColor(14, 18, 36, 235))
+        p.setPen(QPen(brand.bubble_border(), 1))     # the flat bubble (brand.draw_bubble) with its tail
+        p.setBrush(brand.bubble_fill())
         p.drawPath(path)
-        p.setPen(QColor(240, 244, 255))
+        p.setPen(QColor(brand.BUBBLE_TEXT))
         p.setFont(self.font)
         flags = int(Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignBottom)
         p.drawText(QRectF(bx + self.PAD, by + self.PAD, r.width() + 2, r.height()), flags, shown)
@@ -4454,8 +4477,11 @@ class Fx(QObject):
         self.caption = Caption(self)
         self.star_home = StarHome(self)
         self._job_state = {}
-        self.tasks = TaskRail(overlay_window(False), lambda w: native_setup(w, click_through=False))   # side task cards (fx_tasks.py)
+        self.tasks = TaskRail(overlay_window(False), lambda w: native_setup(w, click_through=False),
+                              panel_setup=panel_setup)   # the helpers dock + its chat panel (fx_tasks.py)
         FRAME_TIMERS.append(("tasks", self.tasks.timer))
+        self.halo = Halo(overlay_window(True), native_setup, lambda: self.color, IS_MAC)   # control halo (fx_halo.py)
+        FRAME_TIMERS.append(("halo", self.halo.timer))
         self.tasks.on_glow = self.sound.glow   # soft chime exactly when a ring's completion glow fires
         self.tray = None
         self.hl_front = False
@@ -4526,8 +4552,8 @@ class Fx(QObject):
         except Exception as e:  # noqa: BLE001 - one bad command must never take the overlay down
             print(f"[fx] {op}: {e!r}", file=sys.stderr, flush=True)
 
-    CANVAS_OPS = {"draw", "clear", "monitor", "ptt"}
-    QUIET_OPS = {"level", "config", "paused", "companion", "job_remove", "earcon", "caption", "quit"}
+    CANVAS_OPS = {"draw", "clear", "monitor", "ptt", "fade_beat", "clear_keep"}
+    QUIET_OPS = {"level", "config", "paused", "companion", "job_remove", "earcon", "caption", "quit", "halo"}
 
     def _wake_for(self, op):
         """Overlay windows sleep while idle; a command that shows or changes something wakes the ones it touches."""
@@ -4564,9 +4590,14 @@ class Fx(QObject):
             self.canvas.add(cmd.get("mark") or {})
         elif op == "clear":
             self.canvas.clear()
+            self.halo.off()       # Esc / cancel clear the overlay, the halo with it
             self.buddy.say_text = ""
             self.caption.hide_now()
             self.star_home.hide_now()
+        elif op == "fade_beat":
+            fade_beat(self.canvas, cmd.get("beat"))
+        elif op == "clear_keep":
+            clear_keep_badges(self.canvas)
         elif op == "monitor":
             self.canvas.set_monitor(cmd["left"], cmd["top"], cmd["w"], cmd["h"])
         elif op == "state":
@@ -4621,6 +4652,11 @@ class Fx(QObject):
             self.buddy.hop()
         elif op == "act":         # drive / macros: {"on": bool} around a run, {"kind": "click"|"type"} per step
             self.buddy.act(cmd)
+        elif op == "halo":        # drive / macros: {"on", "rect", "label", "step"} (fx_halo.py)
+            self.halo.apply(cmd)
+        elif op == "cursor_say":  # a short step label beside the cursor (the sender throttles it)
+            if self.cursor_updates:
+                self.buddy.note(str(cmd.get("text") or "")[:40], seconds=1.6)
         elif op == "paused" and self.tray:
             self.tray.set_paused(bool(cmd.get("paused")))
         elif op == "config":

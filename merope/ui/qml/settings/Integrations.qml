@@ -253,6 +253,12 @@ Page {
             }
         }
 
+        // ---- WhatsApp as a linked device (merope/ui/wa_link_backend.py)
+        WhatsAppLink {
+            width: parent.width
+            backend: Pages.backend("whatsapp-link")
+        }
+
         // ---- click-to-connect apps (merope/ui/integrations_backend.py)
         IntegrationsList {
             id: apps

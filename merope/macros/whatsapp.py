@@ -1,5 +1,11 @@
 """whatsapp: send_file, send_text and open_chat in WhatsApp Desktop, through its accessibility tree.
 
+Tier 1 first: when WhatsApp is linked as a device (merope/wa_bridge.py; config whatsapp.bridge "auto", the default),
+the chat is found among the linked account's chats (names.best + the aliases you confirmed; likely/maybe names are
+asked once and remembered) and the text or file goes through the API after the same consent as below, with the
+evidence "sent via linked WhatsApp (API)". open_chat uses it to know who, then shows the chat on screen. Not linked,
+switched off, or the API fails: everything below runs unchanged.
+
 Proof at every step (nothing counts as sent without it):
   1. the file is resolved on disk (an exact path, or one name match; several -> NeedsYou with the list);
   2. the chat is found through the chat-list search box and opened; the conversation header / message box names it;
@@ -31,6 +37,7 @@ import re
 import unicodedata
 from pathlib import Path
 
+from .. import names as N
 from . import failed, finished, macro_consent, needs_you, result
 from .files import copy_to_clipboard, resolve_file
 
@@ -75,6 +82,8 @@ def match_tier(title: str, query: str) -> int:
     if t.startswith(q) and (len(t) == len(q) or t[len(q)] == " "):
         return 2
     if len(q) >= 4 and difflib.SequenceMatcher(None, t, q).ratio() >= 0.85:
+        return 1
+    if N.same(title, query) >= 1:       # same name in the other script / spelling: "Alwarith" ~ "الوارث"
         return 1
     return 0
 
@@ -296,7 +305,46 @@ def _queries(chat: str) -> list:
         out.append(words[0] if len(words[0]) >= 4 else " ".join(words[:2])[:max(4, len(c) * 2 // 3)])
     elif len(c) > 6:
         out.append(c[:max(4, len(c) * 2 // 3)])
+    out += N.arabic_queries(c)          # "Alwarith" -> "الو", "و": the chat may be saved in Arabic
     return list(dict.fromkeys(q for q in out if q.strip()))
+
+
+# ----------------------------------------------------------------------------------- names the user confirmed
+def _aliases_path():
+    from ..config import ROOT
+    return ROOT / "data" / "whatsapp_aliases.json"
+
+
+def aliases() -> dict:
+    import json
+    try:
+        return json.loads(_aliases_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def remember_alias(said: str, title: str):
+    import json
+    a = aliases()
+    a[norm(said)] = title
+    try:
+        _aliases_path().parent.mkdir(parents=True, exist_ok=True)
+        _aliases_path().write_text(json.dumps(a, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _ask(ctx, question, options):
+    """The user's answer (merope/askuser.py), or None when nobody can be asked (tests, jobs) or they cancelled."""
+    app = ctx.app
+    if app is None or getattr(app, "asks", None) is None:
+        return None
+    from .. import askuser
+    ctx.step(f"asked: {question}")
+    return askuser.ask(app, question, options, ctx.cancelled)
+
+
+_NO = re.compile(r"(?i)^\s*(no|nope|neither|none|not? (that|this|him|her)|لا)\b")
 
 
 def _fill_search(ctx, win, box, q) -> bool:
@@ -317,8 +365,15 @@ def _clear_search(ctx, win):
         ctx.step("cleared the chat search box")
 
 
-def open_chat(ctx, win, chat: str):
-    """-> (title, evidence, None) with the chat open and its header checked, or (None, [], result)."""
+def open_chat(ctx, win, chat: str, _asked: int = 0):
+    """-> (title, evidence, None) with the chat open and its header checked, or (None, [], result).
+    Unsure (a name in the other script, several matches, nothing found): asks the user and goes on with the answer
+    (merope/askuser.py) instead of stopping; a confirmed name is remembered (data/whatsapp_aliases.json)."""
+    known = aliases().get(norm(chat))
+    if known and norm(known) != norm(chat):
+        ctx.step(f"'{chat}' is '{known}' (you told me before)")
+        chat = known
+        _asked = max(_asked, 1)
     p = ctx.p
     els = _ready(ctx, win)
     if not els:
@@ -354,15 +409,41 @@ def open_chat(ctx, win, chat: str):
         box = search_box(els, win) or box
     if not cands:
         _clear_search(ctx, win)
+        if _asked < 2:
+            ans = _ask(ctx, f"I can't find a WhatsApp chat called {chat}. What is it saved as?", [])
+            if ans and not _NO.match(ans):
+                t, ev, err = open_chat(ctx, win, ans, _asked + 1)
+                if t:
+                    remember_alias(chat, t)
+                return t, ev, err
         return None, [], failed(f"no WhatsApp chat called '{chat}' (searched {', '.join(_queries(chat))})")
     top = cands[0][0]
     best = [c for c in cands if c[0] == top]
     if len(best) > 1:
-        _clear_search(ctx, win)
-        names = "\n".join(f"{i + 1}. {t}" for i, (_, t, _) in enumerate(best[:8]))
-        return None, [], needs_you(f"More than one WhatsApp chat matches '{chat}'. Which one?\n{names}",
-                                   detail="several chats match; I won't guess")
+        titles = [t for _, t, _ in best[:6]]
+        ans = _ask(ctx, f"More than one chat matches {chat}. Which one?", titles) if _asked < 2 else None
+        pick = next((c for c in best if ans and norm(c[1]) == norm(ans)), None)
+        if pick is None:
+            _clear_search(ctx, win)
+            names = "\n".join(f"{i + 1}. {t}" for i, (_, t, _) in enumerate(best[:8]))
+            return None, [], needs_you(f"More than one WhatsApp chat matches '{chat}'. Which one?\n{names}",
+                                       detail="several chats match; I won't guess")
+        best = [pick]
+        remember_alias(chat, pick[1])
+        _asked = 2
     tier, title, el = best[0]
+    if tier == 1 and _asked == 0 and norm(title) != norm(chat):
+        # only close (another script / spelling): make sure before opening it
+        ans = _ask(ctx, f"Do you mean {title}?", [title, "No"])
+        if ans is not None:
+            if _NO.match(ans) or (norm(ans) != norm(title) and N.same(ans, title) < 1):
+                _clear_search(ctx, win)
+                if ans and not _NO.match(ans):
+                    return open_chat(ctx, win, ans, 2)
+                return None, [], needs_you(f"Which WhatsApp chat did you mean by '{chat}'?",
+                                           detail=f"you said it isn't '{title}'")
+            remember_alias(chat, title)
+            ctx.confirmed_chat = title
     how = p.ax_invoke(el)
     ctx.step(f"opened '{title}' ({how or 'no pattern'})")
     for _ in range(14):
@@ -388,6 +469,9 @@ def same_chat(a: str, b: str) -> bool:
 def _send_permission(ctx, title: str, what: str, request_names_it: bool) -> str:
     """Why no card is needed before Send ('' = ask): a trusted chat (checked on the real chat title), or the
     user's own request named the chat and the thing to send."""
+    carried = getattr(ctx, "wa_approved", None)       # the linked-WhatsApp route was approved, then failed to send
+    if carried and same_chat(carried[0], title):
+        return carried[1]
     trusted = is_trusted(title)
     if trusted and what:
         return f"{trusted} is a chat you trust for files"
@@ -400,7 +484,9 @@ def _request_names(ctx, title: str, thing: str) -> bool:
     said = ctx.user_text
     if not said or not re.search(r"(?i)\b(send|share|forward|post|message|text)\b", said):
         return False
-    chat_ok = match_tier(title, said) > 0 or norm(title) in norm(said) or bool(chat_pattern(title).search(said))
+    chat_ok = match_tier(title, said) > 0 or norm(title) in norm(said) or bool(chat_pattern(title).search(said)) \
+        or getattr(ctx, "confirmed_chat", None) == title or any(
+            norm(k) in norm(said) and v == title for k, v in aliases().items())
     toks = [t for t in norm(Path(thing).stem).split() if len(t) > 2][:4] if thing else []
     thing_ok = not thing or any(t in norm(said) for t in toks)
     return chat_ok and thing_ok
@@ -459,17 +545,203 @@ def _setup(ctx, args, need_file=True):
     return chat, path, win, None
 
 
+# ============================================================================================ linked device (Tier 1)
+API_EVIDENCE = "sent via linked WhatsApp (API)"
+_FALLBACK = object()          # "use WhatsApp on screen instead"
+
+
+def _bridge(ctx):
+    """The linked-device bridge (merope/wa_bridge.py) when config whatsapp.bridge allows it and it is linked."""
+    try:
+        from .. import wa_bridge
+        if wa_bridge.mode(getattr(ctx.app, "cfg", None)) == "off":
+            return None
+        b = getattr(ctx.app, "wa_bridge", None)      # set by wa_bridge.setup(app) at startup (tests: a fake)
+        if b is None:
+            return None
+        st = b.status()
+        if st == "linked":
+            return b
+        if st == "needs_qr" and b.has_session() and b.wait_linked(8.0):      # a saved session still reconnecting
+            return b
+        if st == "off" and b.has_session() and b.installed() and b.start() and b.wait_linked(10.0):
+            return b
+    except Exception as e:  # noqa: BLE001
+        ctx.step(f"linked WhatsApp unavailable ({e}); using WhatsApp on screen")
+    return None
+
+
+def _contact_score(query: str, name: str) -> float:
+    """names.same (2 sure / 1 likely / 0.5 maybe) or the list-title tiers (same / starts with / close spelling)."""
+    s = N.same(query, name)
+    t = match_tier(name, query)
+    return max(s, {3: 2, 2: 1, 1: 0.5}.get(t, 0))
+
+
+def _ranked(query: str, rows) -> list:
+    """[(score, name, jid)] best first, one row per name (a person listed under a phone JID and a LID once)."""
+    by = {}
+    q = query.strip()
+    digits = re.sub(r"\D", "", q)
+    for jid, name in rows:
+        if digits and len(digits) >= 7 and digits == jid.split("@")[0]:
+            s = 2.0
+        else:
+            s = _contact_score(q, name)
+            if not s:
+                hit = N.best(q, [name])
+                s = hit[0][0] if hit else 0
+        if not s:
+            continue
+        k = norm(name)
+        rank = (s, jid.endswith(("@s.whatsapp.net", "@g.us")))
+        if k not in by or rank > by[k][0]:
+            by[k] = (rank, name, jid)
+    return [(r[0], n, j) for r, n, j in sorted(by.values(), key=lambda v: v[0], reverse=True)]
+
+
+def api_chat(ctx, b, chat: str, _asked: int = 0):
+    """Resolve a chat by name through the bridge's contacts. -> (jid, title, evidence) found;
+    _FALLBACK (nothing matches / nobody to ask / bridge error: the screen path decides); or a result dict (stop)."""
+    known = aliases().get(norm(chat))
+    if known and norm(known) != norm(chat):
+        ctx.step(f"'{chat}' is '{known}' (you told me before)")
+        chat, _asked = known, max(_asked, 2)
+    try:
+        rows = b.contacts()
+    except Exception as e:  # noqa: BLE001
+        ctx.step(f"linked WhatsApp couldn't list chats ({e})")
+        return _FALLBACK
+    ranked = _ranked(chat, rows)
+    if not ranked:
+        ctx.step(f"no linked-WhatsApp contact matches '{chat}'")
+        return _FALLBACK
+    top = ranked[0][0]
+    best = [r for r in ranked if r[0] == top]
+    if len(best) > 1:
+        titles = [n for _, n, _ in best[:6]]
+        ans = _ask(ctx, f"More than one chat matches {chat}. Which one?", titles) if _asked < 2 else None
+        pick = next((r for r in best if ans and norm(r[1]) == norm(ans)), None)
+        if pick is None:
+            if ans is None and _asked < 2:
+                names = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(titles))
+                return needs_you(f"More than one WhatsApp chat matches '{chat}'. Which one?\n{names}",
+                                 detail="several chats match; I won't guess")
+            if ans and not _NO.match(ans):
+                return api_chat(ctx, b, ans, 2)
+            return needs_you(f"Which WhatsApp chat did you mean by '{chat}'?", detail="none of those")
+        remember_alias(chat, pick[1])
+        ctx.confirmed_chat = pick[1]
+        best, _asked = [pick], 2
+    score, title, jid = best[0]
+    if score < 2 and _asked < 2 and norm(title) != norm(chat):
+        ans = _ask(ctx, f"Do you mean {title}?", [title, "No"])
+        if ans is None:
+            return _FALLBACK            # nobody to ask: the screen path keeps its own rules
+        if _NO.match(ans) or (norm(ans) != norm(title) and N.same(ans, title) < 1):
+            if ans and not _NO.match(ans):
+                return api_chat(ctx, b, ans, 2)
+            return needs_you(f"Which WhatsApp chat did you mean by '{chat}'?", detail=f"you said it isn't '{title}'")
+        remember_alias(chat, title)
+        ctx.confirmed_chat = title
+    ctx.step(f"linked WhatsApp: '{title}' for '{chat}'")
+    how = "" if score >= 2 else " (you confirmed it)" if getattr(ctx, "confirmed_chat", None) == title else \
+        " (a name you confirmed before)"
+    return jid, title, [f"picked chat '{title}' for '{chat}' from your linked WhatsApp's chats{how}"]
+
+
+def _api_send(ctx, args, kind: str):
+    """send_text / send_file through the linked device. -> a result, or None to use WhatsApp on screen."""
+    b = _bridge(ctx)
+    if b is None:
+        return None
+    chat = str(args.get("chat") or args.get("to") or "").strip()
+    if not chat:
+        return None
+    path = None
+    if kind == "file":
+        path, err = resolve_file(args.get("path") or args.get("name") or args.get("file"))
+        if err:
+            return err
+    got = api_chat(ctx, b, chat)
+    if got is _FALLBACK:
+        return None
+    if isinstance(got, dict):
+        return got
+    jid, title, ev = got
+    text = str(args.get("text") or args.get("message") or "")
+    if kind == "file":
+        fname = Path(path).name
+        ev.append(f"file: {path} ({Path(path).stat().st_size // 1024} KB)")
+        if ctx.dry_run:
+            return finished(ev + ["dry run: stopped before Send (linked WhatsApp, API)"],
+                            f"dry run: '{fname}' was ready to send to '{title}' (nothing sent)")
+        pre_ok = _send_permission(ctx, title, fname, _request_names(ctx, title, fname))
+        allowed, how = macro_consent(ctx, "send", f"Send {fname} to {title}?",
+                                     f"WhatsApp chat: {title} (from your linked WhatsApp)\nFile: {path}\n\n"
+                                     "Merope sends it through your linked WhatsApp only if you allow it.",
+                                     allow_label="Send", preapproved=pre_ok)
+    else:
+        if ctx.dry_run:
+            return finished(ev + ["dry run: stopped before Send (linked WhatsApp, API)"],
+                            f"dry run: text ready for '{title}' (nothing sent)")
+        pre_ok = _send_permission(ctx, title, "", _request_names(ctx, title, ""))
+        if pre_ok.endswith("trust for files"):
+            pre_ok = ""
+        if not pre_ok and _request_names(ctx, title, "") and norm(text)[:30] in norm(ctx.user_text):
+            pre_ok = "your request is the approval"
+        allowed, how = macro_consent(ctx, "send", f"Send this to {title}?", f"WhatsApp chat: {title}\n\n{text[:800]}",
+                                     allow_label="Send", preapproved=pre_ok)
+    if not allowed:
+        return failed(f"not sent: {how}", evidence=ev, ending="SafetyStop")
+    ev.append(f"send approved: {how}")
+    try:
+        r = b.send_file(jid, path, str(args.get("caption") or "")) if kind == "file" else b.send_text(jid, text)
+    except Exception as e:  # noqa: BLE001
+        ctx.step(f"linked WhatsApp couldn't send ({e}); trying WhatsApp on screen")
+        ctx.wa_approved = (title, how)
+        ctx.wa_api_note = f"linked WhatsApp failed ({str(e)[:120]}); used WhatsApp on screen"
+        return None
+    mid = (r or {}).get("id", "")
+    ev.append(API_EVIDENCE + (f": message {mid} accepted by WhatsApp's server" if mid else ""))
+    what = f"sent {Path(path).name} to {title}" if kind == "file" else f"sent the text to {title}"
+    return finished(ev, f"{what} ({API_EVIDENCE})")
+
+
+def _with_note(ctx, r):
+    note = getattr(ctx, "wa_api_note", "")
+    if note and isinstance(r, dict):
+        r["evidence"] = [note] + list(r.get("evidence") or [])
+    return r
+
+
 def a_open_chat(ctx, args):
+    b = _bridge(ctx)
+    chat0 = str(args.get("chat") or args.get("to") or "").strip()
+    if b is not None and chat0:
+        got = api_chat(ctx, b, chat0)
+        if isinstance(got, dict):
+            return got
+        if got is not _FALLBACK:
+            args = {**args, "chat": got[1]}       # the linked device knows who; the app on screen shows the chat
+            ctx.confirmed_chat = got[1]
     chat, _, win, err = _setup(ctx, args, need_file=False)
     if err:
         return err
-    title, ev, err = open_chat(ctx, win, chat)
+    title, ev, err = open_chat(ctx, win, chat, 1 if getattr(ctx, "confirmed_chat", None) == chat else 0)
     if err:
         return err
     return finished(ev, f"'{title}' is open")
 
 
 def a_send_file(ctx, args):
+    r = _api_send(ctx, args, "file")
+    if r is not None:
+        return r
+    return _with_note(ctx, _screen_send_file(ctx, args))
+
+
+def _screen_send_file(ctx, args):
     chat, path, win, err = _setup(ctx, args)
     if err:
         return err
@@ -574,6 +846,13 @@ def a_send_text(ctx, args):
     text = str(args.get("text") or args.get("message") or "")
     if not text.strip():
         return failed("give the text to send")
+    r = _api_send(ctx, args, "text")
+    if r is not None:
+        return r
+    return _with_note(ctx, _screen_send_text(ctx, args, text))
+
+
+def _screen_send_text(ctx, args, text):
     chat, _, win, err = _setup(ctx, args, need_file=False)
     if err:
         return err
@@ -650,3 +929,5 @@ def setup(app):
     names = ((app.cfg.get("macros") or {}).get("whatsapp") or {}).get("trusted_chats")
     set_trusted(DEFAULT_TRUSTED if names is None else names)
     G.set_trusted_chats(trusted_chats())
+    from .. import wa_bridge
+    wa_bridge.setup(app)        # the linked device (Tier 1): reconnects in the background if it was linked

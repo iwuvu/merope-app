@@ -5,11 +5,10 @@
   - meeting countdown: an ICS calendar feed (any private iCal URL), fetched every 10 min; 2 minutes before a
     meeting Merope says "<title> starts in 2 minutes" and draws a note (+ a Join button for Teams/Zoom/Meet links)
   - idle check-in (off by default): a short "need a hand?" after N minutes without talking to Merope
-  - morning task ideas (config jobs.suggest_tasks, default on; Settings > Agents > Suggest agent tasks): once each
+  - morning task ideas (config jobs.suggest_tasks, default off; Settings > Agents > Suggest agent tasks): once each
     morning, after the greeting and under the same quiet rules, the model suggests 2-4 background jobs from the
-    user's memories and recent chat titles (no screenshot). They show as a card under the notch with "Do it"
-    buttons (action "ask": "Start a background job: <idea>") and in the Jobs page's Suggestions section (Do it /
-    Dismiss). Cached per day in data/proactive.json ("suggestions").
+    user's memories and recent chat titles (no screenshot). They wait in the Jobs page's Suggestions section (Do it /
+    Dismiss); no buttons are drawn on the screen. Cached per day in data/proactive.json ("suggestions").
 
 Quiet context (QuietContext.IsQuiet in HeyClicky): skip when a fullscreen app is in front, when Windows reports
 busy / presentation / quiet time / Focus assist, when another app is using the microphone (on a call), or when
@@ -39,6 +38,7 @@ FRESH_INPUT_S = 5       # input within this many seconds counts as "the user is 
 STARTUP_GRACE_S = 20
 SUGGEST_DELAY_S = 45    # task ideas come this long after the greeting
 SUGGEST_PREFIX = "Start a background job: "
+SUGGEST_DEFAULT = False  # jobs.suggest_tasks: off unless the user turns it on (Settings > Agents)
 CHATS_DIR = ROOT / "data" / "chats"
 
 GREETINGS = ["Good morning. I'm here whenever you need me.",
@@ -210,12 +210,6 @@ def suggestion_task(item: dict) -> str:
     return item["title"] + (f". {item['plan']}" if item.get("plan") else "")
 
 
-def suggestion_marks(items: list[dict]) -> list[dict]:
-    """Clickable "Do it" buttons in a column under the notch."""
-    return [{"type": "button", "x": 500, "y": 150 + 62 * i, "text": "Do it: " + _short(it["title"], 34),
-             "action": "ask", "value": SUGGEST_PREFIX + it["title"]} for i, it in enumerate(items[:4])]
-
-
 def suggestion_card(items: list[dict]) -> tuple[str, str]:
     a = "\n".join(f"\u2022 {it['title']}" + (f": {it['plan']}" if it.get("plan") else "") for it in items)
     return "Ideas for today", a
@@ -226,7 +220,7 @@ def _short(t: str, n: int) -> str:
 
 
 def suggest_enabled(app) -> bool:
-    return bool((app.cfg.get("jobs") or {}).get("suggest_tasks", True))
+    return bool((app.cfg.get("jobs") or {}).get("suggest_tasks", SUGGEST_DEFAULT))
 
 
 class SuggestionBox:
@@ -743,6 +737,8 @@ class Proactive:
         self.show_suggestions()
 
     def show_suggestions(self):
+        """Today's ideas are ready: they wait in the Jobs page's Suggestions section. No "Do it" buttons on the
+        screen (2026-12-04: no suggestion chips over the user's work); the notch card only with ui.notch_cards."""
         items = self.box.items()
         self.box.set_shown()
         if not items:
@@ -750,11 +746,9 @@ class Proactive:
         print(f"[proactive] {len(items)} task idea(s)", flush=True)
         q, a = suggestion_card(items)
         try:
-            self.app.earcon("reveal")
             if ((self.app.cfg or {}).get("ui") or {}).get("notch_cards", False):   # notch dock: off by default
+                self.app.earcon("reveal")
                 self.app.fx.card(q, a)
-            for m in suggestion_marks(items):
-                self.app.fx.draw(m)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
 

@@ -50,6 +50,15 @@ QtObject {
     readonly property color dangerDeep: "#D9543D"
     readonly property color warning: gold
     readonly property color info: starlight
+
+    // ---------------------------------------------------------------- the flat bubble (one style everywhere)
+    // Solid fill, 1 px hairline, radius 10; no gradients, no glow, no drop shadows. (Python: brand.py BUBBLE_*.)
+    readonly property color bubbleFill: "#111113"
+    readonly property color bubbleFillOverlay: Qt.rgba(0x11 / 255, 0x11 / 255, 0x13 / 255, 0.96)   // over other apps
+    readonly property color bubbleBorder: Qt.rgba(1, 1, 1, 0.10)
+    readonly property int bubbleRadius: 10
+    readonly property color bubbleText: "#E9E9EC"
+
     function tone(name) {
         switch (name) {
         case "accent": case "info": return starlight

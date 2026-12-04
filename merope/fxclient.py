@@ -231,6 +231,15 @@ class FxClient:
         cmd = {k: v for k, v in (("on", on), ("kind", kind), ("dur", dur)) if v is not None}
         self._send(op="act", **cmd)
 
+    def halo(self, on: bool, rect=None, label: str = "", step: int = 0):
+        """The control halo round the window she drives (rect = physical x, y, w, h; None = the cursor's screen)."""
+        from .takeover import halo_cmd
+        self._send(**halo_cmd(on, rect, label, step))
+
+    def cursor_say(self, text: str):
+        """A short line beside the cursor (callers throttle: takeover.CursorTalk)."""
+        self._send(op="cursor_say", text=str(text or "")[:40])
+
     def ptt(self, down: bool):
         self._send(op="ptt", down=bool(down))
 

@@ -319,7 +319,7 @@ def general_schema(app) -> list:
         {"title": "Proactive", "rows": [
             {"type": "toggle", "key": "proactive.morning", "default": True, "icon": "bolt", "title": "Morning greeting",
              "subtitle": "Once a day, on your first moment at the PC"},
-            {"type": "toggle", "key": "chat.next_steps", "default": True, "icon": "chat", "title": "Suggest next steps",
+            {"type": "toggle", "key": "chat.next_steps", "default": False, "icon": "chat", "title": "Suggest next steps",
              "subtitle": "A few follow-up questions after each answer, as pills you can click"},
             {"type": "text", "key": "proactive.ics_url", "icon": "calendar", "title": "Calendar feed",
              "subtitle": "A private iCal link. Merope speaks 2 minutes before each meeting",

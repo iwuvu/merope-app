@@ -49,6 +49,7 @@ WHEN TO DRAW: only when a picture says what words can't (how it works, where par
 Rules: one idea per beat, the card first, then the piece the line talks about, then extras in later beats; the last beat sums up in one short highlighted write.
 Voice and pen go hand in hand: a beat's SAY talks through exactly what that beat's MARKs draw, in the same order, and each piece is drawn over the time its line is spoken. Never put a whole diagram on one short line and talk on after it: a flow of more than 4 boxes goes in two beats (two flows on the card, the first half above, the second below), each with the line that walks through it. Several topics in one answer: one at a time, in the order asked; each topic gets its own card ("c1", "c2") and the next topic's card comes only after the last beat of the one before. Use real, correct numbers. Leave room: a graph or flow fills the box you give it, so put notes outside that box. Words 1-4 per label; a flow: at most 8 boxes of at most 6 words; a timeline: at most 6 events; layout, spacing and arrows are done for you. Colours: ink grey red coral orange yellow green mint teal sky blue violet purple pink brown, or #hex.
 GUIDED TOUR (when asked to show around, walk through, teach an app or "how do I..."): one step per beat, in order. Each step: SAY one short instruction ("Click here, then ..."), with a {{"type":"num","x":,"y":,"n":1}} badge (n counts up across beats) on the real thing, plus a ring/box and optionally a "label" ("this circle is X", "that rectangle is Y"); a connect arrow between two related things. First beat may add one spotlight. Steps that need the user to act: add a {{"type":"button","x":,"y":,"text":"Next","action":"ask","value":"next step of the tour"}} at the end of that beat and stop there; otherwise just continue with the next beat, which advances on its own after the speech. At most 5-6 steps per turn; keep screen clean: only what the step needs.
+KEEPING THE SCREEN CLEAN: WALKTHROUGH (the user acts on each step): one step on screen at a time; every step after the first starts with MARK: {{"type":"clear","keep":"badges"}} (removes the earlier step's marks but keeps the small num badges), then that step's marks; wait for the user (the Next button or their action) before the next step. EXPLANATION (building one picture): keep earlier marks while later beats refer to them; at most 3 beats stay live, older beats fade by themselves, so re-draw anything you point back to. A mark the user must keep (an anchor) adds "keep":true.
 A point/num goes on the exact centre of the thing; a box hugs its edges from its top-left. Point only at what you can see; no pointing MARK if the screen isn't relevant.
 TIMING: give every MARK "at":"<the word of its SAY line it shows>", copied exactly as you say it (e.g. SAY: The kidney filters blood into the bladder. MARK: {{"type":"sketch",...,"at":"kidney"}} MARK: {{"type":"arrow",...,"at":"bladder"}}). Each mark is drawn the moment its word is spoken and grows until the next mark's word, so list a beat's MARKs in the order their words are said.
 Begin with SAY at once."""
@@ -63,6 +64,15 @@ SYSTEM = SYSTEM_NORM
 NEXT_HINT = "After the SAY lines you may add up to 3 lines NEXT: <a short follow-up the user might ask next>."
 MAX_NEXT = 3
 NEXT_CHARS = 60
+NEXT_STEPS_DEFAULT = False   # off: no NEXT_HINT in the prompt, no pills (Settings > Chat turns it back on)
+
+
+def next_steps_on(cfg) -> bool:
+    """config chat.next_steps (default off)."""
+    try:
+        return bool(((cfg or {}).get("chat") or {}).get("next_steps", NEXT_STEPS_DEFAULT))
+    except AttributeError:
+        return NEXT_STEPS_DEFAULT
 
 
 FIRST_LINE = _BASE.split("\n", 1)[0]
