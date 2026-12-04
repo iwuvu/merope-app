@@ -19,12 +19,15 @@ A 60 x 8 night bar centred at the top of the monitor. It shows my state: idle, l
 - **Next-step pills**: after a spoken answer, up to three follow-up questions appear as pills under the notch.
 - Captions of what I say appear at the bottom of the screen, not at the notch.
 
-Where: Settings › Island & window › The notch [settings/appearance]
+Where: Settings › Look & cursor › Island & window › The notch [settings/appearance]
 
 ## The tray star
 
-The star icon in the Windows tray. Left-click opens me (island or window). Right-click menu: Open Merope,
-Settings, Help, Replay the tour, Pause listening (Resume listening when paused), Quit.
+The star icon in the tray (the menu bar on a Mac). Left-click opens me (island or window). The menu is short:
+**Ask Merope…** (the floating ask bar, with its shortcut), up to 5 **recent chats and jobs** (a dot when one has
+something new for you, "working…" while a helper works on it; click one to open it), **Open Merope**,
+**Settings…** and **Quit**. Pause listening is in Settings › General › Startup, Listen for names in
+Settings › Voice & listening › Calling, Help in the window's sidebar, and the tour in Help or Settings › General.
 
 ## The island
 
@@ -63,16 +66,16 @@ Where: Island › Home tab [chat]
 The pill in the middle of the tab bar shows the model answering now ("Sonnet", "Haiku", "qwen3-vl:8b-instruct").
 Click it for a menu: the Claude subscription models (Haiku, Sonnet, Opus) and the other providers you have set up,
 with a check on the current one. Picking one switches at once (a toast says "Using Sonnet"). **All models…**
-opens Settings › Models.
+opens Settings › General › Models.
 
 When listening is paused the pill says **Paused**; clicking it resumes listening.
 
-Where: Island › model pill (in the window: Settings › Models) [settings/models]
+Where: Island › model pill (in the window: Settings › General › Models) [settings/models]
 
 ## Integrations tab
 
 "Connect your apps": search, CONNECTED apps with status chips (Connected, Needs sign-in, Token expired, Error)
 and AVAILABLE apps as tiles. Click a tile to sign in in your browser. The same list is at the top of
-Settings › Integrations, where custom connectors live too.
+Settings › Connections › Integrations, where custom connectors live too.
 
 Where: Island › Integrations tab [settings/integrations]

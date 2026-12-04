@@ -805,7 +805,7 @@ SCHEMA = [
         {"type": "button", "label": "Open the chat", "variant": "primary", "action": "openChat",
          "title": "4. Say hi from your phone", "subtitle": "Tap Start in Telegram: that pairs it with you only"},
     ]},
-    {"title": "Two computers", "footer": "Each computer needs its own bot. Put both bots in one group, then write "
+    {"title": "Two computers", "advanced": True, "footer": "Each computer needs its own bot. Put both bots in one group, then write "
                                          "\"win: ...\", \"mac: ...\" or \"both: ...\".", "rows": [
         {"type": "text", "key": "telegram.tag", "default": default_tag(), "width": 120,
          "title": "This computer's name", "subtitle": "What you call her in a group: win, mac, laptop..."},
@@ -814,19 +814,23 @@ SCHEMA = [
     ]},
     {"title": "Manage", "rows": [
         {"type": "toggle", "key": "telegram.notify", "default": True,
-         "title": "Tell me when a task finishes or needs me"},
+         "title": "Tell me when a task finishes or needs me",
+         "subtitle": "A short message to your phone when a helper is done or stuck"},
         {"type": "toggle", "key": "telegram.approvals", "default": False,
          "title": "Approve helpers from my phone when I'm away",
          "subtitle": "A helper's question comes here too: reply 1 to allow, 2 to deny (10 minutes)"},
         {"type": "button", "label": "Switch bot", "action": "switchBot",
          "title": "Use another saved bot", "subtitle": "Same Merope, same memories, new chat"},
         {"type": "button", "label": "Rename & refresh", "action": "customize",
-         "title": "Refresh the bot's name, description and menu"},
+         "title": "Refresh the bot's name, description and menu",
+         "subtitle": "Use it if the bot looks out of date in Telegram"},
         {"type": "button", "label": "Disconnect", "action": "disconnect",
          "title": "Stop listening to Telegram", "subtitle": "Reconnect any time; the bot stays yours"},
-        {"type": "button", "label": "Reconnect", "action": "reconnect", "title": "Listen again"},
+        {"type": "button", "label": "Reconnect", "action": "reconnect", "title": "Listen again",
+         "subtitle": "Start reading your Telegram messages again"},
         {"type": "button", "label": "Forget this bot", "variant": "danger", "action": "forget",
-         "title": "Remove its token from this computer"},
+         "title": "Remove its token from this computer",
+         "subtitle": "You can paste it again later to come back"},
     ]},
 ]
 

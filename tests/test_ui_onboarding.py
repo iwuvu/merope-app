@@ -126,16 +126,16 @@ class StepList(unittest.TestCase):
 
     def test_full_install(self):
         ids = [s["id"] for s in ob.build_steps(stub())]
-        self.assertEqual(ids, ["welcome", "permissions", "account", "color", "mic", "speaker", "say_hi", "show_me", "drive", "type",
+        self.assertEqual(ids, ["welcome", "account", "color", "mic", "speaker", "say_hi", "show_me", "drive", "type",
                                "dictation", "finale"])
 
     def test_missing_plugins_are_skipped(self):
         ids = [s["id"] for s in ob.build_steps(stub(plugins=()))]
-        self.assertEqual(ids, ["welcome", "permissions", "account", "color", "mic", "speaker", "say_hi", "type", "finale"])
+        self.assertEqual(ids, ["welcome", "account", "color", "mic", "speaker", "say_hi", "type", "finale"])
 
     def test_no_mic_skips_voice_steps(self):
         ids = [s["id"] for s in ob.build_steps(stub(need_mic=False))]
-        self.assertEqual(ids, ["welcome", "permissions", "account", "color", "speaker", "drive", "type", "finale"])
+        self.assertEqual(ids, ["welcome", "account", "color", "speaker", "drive", "type", "finale"])
 
     def test_copy_uses_live_hotkeys_and_no_exclamation(self):
         app = stub(hotkeys={"push_to_talk": "right ctrl", "stop": "esc", "dictation": "f9"})
@@ -145,7 +145,12 @@ class StepList(unittest.TestCase):
         self.assertEqual(steps["say_hi"]["keys"], "right ctrl")
         for s in steps.values():
             self.assertNotIn("!", s["title"] + s["body"], s["id"])
-        self.assertIn("Hold Ctrl", ob.build_steps(stub())[6]["body"])
+        self.assertIn("Hold Ctrl", ob.build_steps(stub())[5]["body"])
+
+    def test_permissions_first_brings_the_wall_back(self):
+        app = stub()
+        app.cfg["tour"] = {"permissions_first": True}
+        self.assertEqual([s["id"] for s in ob.build_steps(app)][:3], ["welcome", "permissions", "account"])
 
     def test_pretty_key(self):
         self.assertEqual(ob.pretty_key("ctrl"), "Ctrl")
@@ -180,7 +185,7 @@ class Steps(TourBase):
         self.go("welcome")
         self.assertTrue(self.tour.passed)
         self.tour.next()
-        self.assertEqual(self.tour.step_id, "permissions")
+        self.assertEqual(self.tour.step_id, "account")   # no permission wall: asked when first needed
         self.assertFalse(self.tour.passed)
         self.tour.back()
         self.assertEqual(self.tour.step_id, "welcome")

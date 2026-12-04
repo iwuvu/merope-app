@@ -10,7 +10,8 @@ Key names stay Windows-style in config.json. "right ctrl" (the push-to-talk defa
 Mac keyboards have no right Control key), so it maps to config "mac_ptt_key", default "right option". Other names:
 "right option" / "right alt" / "alt gr", "left option", "option" / "alt", "right cmd" / "right windows",
 "cmd" / "windows", "ctrl" / "control" (the Control key), "shift" and its sides, "fn", and every key of
-plat.mac.KEYCODES ("f8", "esc", "space", letters...).
+plat.mac.KEYCODES ("f8", "esc", "space", letters...). A combo of modifiers + one key ("option+space", the Ask
+Merope bar) fires when the key goes down while every modifier is held (mac_combo).
 
 A modifier held alone to talk works like Windows: talking starts once it has been held for ptt_hold_delay_s with
 no other key pressed and no mouse button down, so Option+click, Option+letter and quick taps are left alone.
@@ -63,6 +64,24 @@ def mac_key(name: str, cfg: dict | None = None) -> tuple:
     raise ValueError(f"unknown key {name!r} on macOS")
 
 
+def mac_combo(name: str, cfg: dict | None = None) -> tuple:
+    """"option+space" -> (modifier groups [(58, 61)], key codes (49,)): modifiers held + one key pressed (the Ask
+    Merope bar). Raises ValueError unless every part but the last is a modifier and the last is a plain key."""
+    parts = [p for p in str(name or "").lower().split("+") if p.strip()]
+    if len(parts) < 2:
+        raise ValueError("a combo needs a modifier and a key")
+    groups = []
+    for part in parts[:-1]:
+        codes, mod = mac_key(part, cfg)
+        if not mod:
+            raise ValueError(f"{part!r} is not a modifier")
+        groups.append(tuple(codes))
+    codes, mod = mac_key(parts[-1], cfg)
+    if mod:
+        raise ValueError("the last key of a combo can't be a modifier")
+    return groups, tuple(codes)
+
+
 def display_name(name: str, cfg: dict | None = None) -> str:
     """What to show the user for a key name on this Mac ("right ctrl" -> "Right Option")."""
     try:
@@ -83,14 +102,17 @@ def modifier_down(keycode: int, flags: int) -> bool:
 class HoldPTT:
     """Hold a modifier alone to talk (the Windows _bind_modifier_ptt rules, backend-neutral). Feed it down() /
     up() for the bound key and other_key() for any other key press; key_held() / mouse_busy() read the live
-    state; timer(delay, fn) makes a started timer (threading.Timer by default)."""
+    state; timer(delay, fn) makes a started timer (threading.Timer by default).
+    on_tap: a quick tap (down and up before the hold timer fired, no other key, no mouse button) -> on_tap() (tap to
+    talk: App.toggle_talk). Without on_tap a quick tap is left alone, as before."""
 
-    def __init__(self, on_press, on_release, hold_s=0.2, key_held=None, mouse_busy=None, timer=None):
+    def __init__(self, on_press, on_release, hold_s=0.2, key_held=None, mouse_busy=None, timer=None, on_tap=None):
         self.on_press, self.on_release, self.hold_s = on_press, on_release, float(hold_s)
+        self.on_tap = on_tap
         self.key_held = key_held or (lambda: True)
         self.mouse_busy = mouse_busy or (lambda: False)
         self.timer = timer or self._thread_timer
-        self.st = {"down": False, "committed": False, "aborted": False, "timer": None}
+        self.st = {"down": False, "committed": False, "aborted": False, "timer": None, "fired": False}
 
     @staticmethod
     def _thread_timer(delay, fn):
@@ -101,6 +123,7 @@ class HoldPTT:
 
     def _commit(self):
         st = self.st
+        st["fired"] = True
         if st["down"] and not self.key_held():
             st["down"] = False   # the key-up never reached us (secure input, lock screen): don't get stuck
             return
@@ -126,13 +149,17 @@ class HoldPTT:
                 st["committed"] = False
                 if self.on_release:
                     self.on_release()
-        st.update(down=True, committed=False, aborted=self.mouse_busy())
+        st.update(down=True, committed=False, aborted=self.mouse_busy(), fired=False)
         st["timer"] = self.timer(self.hold_s, self._commit)
 
     def up(self):
         st = self.st
+        was_down = st["down"]
         st["down"] = False
         self._cancel_timer()
+        if was_down and not st["committed"] and not st["aborted"] and not st["fired"] and self.on_tap                 and not self.mouse_busy():
+            _safe(self.on_tap)   # a quick tap of the key alone
+            return
         if st["committed"]:
             st["committed"] = False
             if self.on_release:
@@ -176,7 +203,12 @@ class MacHotkeys:
             return False
 
     # ---- bindings
-    def bind(self, name, key, on_press, on_release=None, ptt=False, cfg=None):
+    def bind(self, name, key, on_press, on_release=None, ptt=False, cfg=None, on_tap=None):
+        if "+" in str(key or "").strip("+"):   # modifier(s) + key ("option+space"): fires on the key's press
+            groups, codes = mac_combo(key, cfg)
+            self.bindings.append({"name": name, "codes": set(codes), "mod": False, "on_press": on_press,
+                                  "on_release": on_release, "ptt": None, "need": groups})
+            return codes
         codes, mod = mac_key(key, cfg)
         hold = None
         if ptt and mod:
@@ -185,7 +217,7 @@ class MacHotkeys:
             # key_state False), which cancelled every push-to-talk at the hold timer.
             hold = HoldPTT(on_press, on_release, self.hold_delay,
                            key_held=lambda c=codes: any(self._mods.get(k, False) for k in c),
-                           mouse_busy=self._mouse_busy)
+                           mouse_busy=self._mouse_busy, on_tap=on_tap)
         self.bindings.append({"name": name, "codes": set(codes), "mod": mod, "on_press": on_press,
                               "on_release": on_release, "ptt": hold})
         return codes
@@ -206,6 +238,9 @@ class MacHotkeys:
         for b in self.bindings:
             if kc not in b["codes"]:
                 continue
+            need = b.get("need")
+            if need and kind == "down" and not all(any(self._mods.get(c, False) for c in g) for g in need):
+                continue   # the key without its modifiers: not this shortcut
             if b["ptt"] is not None:
                 (b["ptt"].down if down else b["ptt"].up)()
                 continue

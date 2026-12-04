@@ -4,15 +4,18 @@ import "../.."
 import ".."
 
 // The chat composer: a rounded night field "Ask Merope…" that grows to five lines, a read-aloud switch and a
-// Send button that becomes Stop while Merope answers. Enter sends, Shift+Enter starts a new line.
+// Send button that becomes Stop while Merope answers and a mic (tap to talk) while the box is empty. Enter sends,
+// Shift+Enter starts a new line.
 Rectangle {
     id: composer
     property bool busy: false
     property bool readAloud: true
+    property bool talking: false          // a recording runs (the mic button glows; tap it again to send)
     property string addressee: "Merope"   // who answers (Chat: Merope, Atlas or both)
     property alias text: area.text
     signal send(string text)
     signal stop()
+    signal talk()
     signal readAloudToggled(bool on)
     function focusField() { area.forceActiveFocus() }
     function setDraft(t) { area.text = t; area.cursorPosition = area.length; area.forceActiveFocus() }
@@ -114,28 +117,28 @@ Rectangle {
         Rectangle {   // WhatsApp's round green send button (Stop while the family answers)
             id: sendBtn
             objectName: "sendButton"
-            readonly property bool active: composer.busy || area.text.trim() !== ""
+            readonly property bool mic: !composer.busy && area.text.trim() === ""
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             width: 36
             height: 36
             radius: 18
-            color: composer.busy ? "#3B4A54" : active ? (sendMouse.pressed ? "#008F72" : "#00A884") : "#2F3B43"
+            color: composer.busy ? "#3B4A54" : mic ? (composer.talking ? "#E5484D" : sendMouse.pressed ? "#3B4A54" : "#2F3B43")
+                                  : (sendMouse.pressed ? "#008F72" : "#00A884")
             Behavior on color { ColorAnimation { duration: Theme.dur(Theme.fast) } }
             Glyph {
                 anchors.centerIn: parent
-                name: composer.busy ? "stop" : "send"
+                name: composer.busy ? "stop" : sendBtn.mic ? "mic" : "send"
                 size: 15
-                color: sendBtn.active ? "#FFFFFF" : "#8696A0"
+                color: sendBtn.mic && !composer.talking ? "#AEBAC1" : "#FFFFFF"
             }
             MouseArea {
                 id: sendMouse
                 anchors.fill: parent
-                enabled: sendBtn.active
                 cursorShape: Qt.PointingHandCursor
-                onClicked: composer.busy ? composer.stop() : composer.submit()
+                onClicked: composer.busy ? composer.stop() : sendBtn.mic ? composer.talk() : composer.submit()
             }
             Accessible.role: Accessible.Button
-            Accessible.name: composer.busy ? "Stop" : "Send"
+            Accessible.name: composer.busy ? "Stop" : sendBtn.mic ? (composer.talking ? "Send what I said" : "Talk") : "Send"
         }
     }
 }

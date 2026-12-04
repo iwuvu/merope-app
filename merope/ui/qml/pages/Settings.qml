@@ -2,9 +2,11 @@ import QtQuick
 import ".."
 import "../components"
 
-// Settings: a list column (224) of sub-pages from Pages.settings, and the selected sub-page on the right
-// (its own QML, or a SchemaPage built from its schema). args.sub selects a sub-page ("settings/voice");
-// args.anchor also scrolls to the row or group with that title and flashes it.
+// Settings: a list column (224) of ~8 sections from Pages.sections (bridge.SETTINGS_SECTIONS), and the selected
+// sub-page on the right (its own QML, or a SchemaPage built from its schema). A section with several sub-pages shows
+// them as tabs above the page. args.sub selects a sub-page ("settings/voice"), a section ("settings/listening") or
+// an alias (Pages.resolveSettings); args.anchor also scrolls to the row or group with that title and flashes it,
+// opening a folded "More options" group first.
 // The search box on top (Ctrl+F / Cmd+F) searches every sub-page through SettingsSearch (ui/settings_search.py):
 // results replace the list while there is text; Up/Down + Enter or a click opens one; Esc clears.
 // Builder B owns the real sub-pages; this shell part is stable.
@@ -14,8 +16,16 @@ Page {
     property string currentSub: ""
     readonly property var subs: Pages.settings
     readonly property var sub: subs.find(s => s.id === currentSub) || (subs.length > 0 ? subs[0] : null)
+    readonly property var sections: Pages.sections
+    readonly property var section: page.sub ? (sections.find(s => s.pages.indexOf(page.sub.id) >= 0) || null) : null
+    property var lastInSection: ({})     // section id -> the tab last open in it
+    function openSection(sec) {
+        const keep = page.lastInSection[sec.id]
+        page.currentSub = keep && sec.pages.indexOf(keep) >= 0 ? keep : sec.pages[0]
+    }
+    onCurrentSubChanged: if (page.section) { var m = page.lastInSection; m[page.section.id] = page.currentSub; page.lastInSection = m }
     onOpenedWith: (a) => {
-        if (a && a.sub) page.currentSub = a.sub
+        if (a && a.sub) page.currentSub = Pages.resolveSettings(String(a.sub)) || String(a.sub)
         if (a && a.anchor !== undefined) page.reveal(String(a.anchor))
     }
 
@@ -39,7 +49,7 @@ Page {
         const r = page.results[i]
         if (!r) return
         page.resultIndex = i
-        page.currentSub = r.page
+        page.currentSub = Pages.resolveSettings(r.page) || r.page
         page.reveal(r.anchor || "")
     }
     Connections {
@@ -67,8 +77,10 @@ Page {
         onTriggered: {
             const root = subLoader.item
             const target = root && page.pendingAnchor !== "" ? page.findAnchor(root, page.pendingAnchor) : null
+            if (target === null && page.pendingAnchor !== "" && page.unfold(root, page.pendingAnchor) && ++page.revealTries < 15) { restart(); return }
             if (target === null && page.pendingAnchor !== "" && ++page.revealTries < 15) { restart(); return }
             if (target === null) { page.scrollTo(root ? page.findFlickable(root) : null, 0); return }
+            if (target.advanced === true) target.expanded = true
             const flick = page.flickableOf(target)
             if (flick) {
                 const y = target.mapToItem(flick.contentItem, 0, 0).y
@@ -101,6 +113,23 @@ Page {
             for (var i = kids.length - 1; i >= 0; i--) stack.push(kids[i])
         }
         return loose
+    }
+    // the anchor sits in a folded "More options" group: open the folds round it (true when one opened)
+    function unfold(root, anchor) {
+        var stack = [root]
+        while (stack.length > 0) {
+            const it = stack.pop()
+            if (!it) continue
+            if (it.title === anchor || it.text === anchor) {
+                var opened = false
+                for (var p = it.parent; p; p = p.parent)
+                    if (p.advanced === true && p.expanded === false) { p.expanded = true; opened = true }
+                if (opened) return true
+            }
+            const kids = page.children(it)
+            for (var i = kids.length - 1; i >= 0; i--) stack.push(kids[i])
+        }
+        return false
     }
     function isFlickable(it) { return it && it.contentY !== undefined && it.contentItem !== undefined && it.flickableDirection !== undefined }
     function flickableOf(it) {
@@ -189,7 +218,7 @@ Page {
             visible: !page.searching
             anchors { left: parent.left; right: parent.right; top: searchBox.bottom; topMargin: 12; bottom: parent.bottom }
             anchors.rightMargin: 1
-            model: page.subs
+            model: page.sections
             spacing: 2
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -198,8 +227,8 @@ Page {
                 width: ListView.view.width
                 text: modelData.title
                 icon: modelData.icon || ""
-                selected: page.sub !== null && page.sub.id === modelData.id
-                onClicked: page.currentSub = modelData.id
+                selected: page.section !== null && page.section.id === modelData.id
+                onClicked: page.openSection(modelData)
             }
         }
         ListView {
@@ -220,7 +249,7 @@ Page {
                 required property int index
                 readonly property bool current: page.resultIndex === index
                 readonly property string where: modelData.kind === "page" ? (modelData.subtitle || "")
-                                               : modelData.pageTitle + (modelData.section !== "" && modelData.section !== modelData.title ? "  ›  " + modelData.section : "")
+                                               : (modelData.group && modelData.group !== modelData.pageTitle ? modelData.group + "  ›  " : "") + modelData.pageTitle + (modelData.section !== "" && modelData.section !== modelData.title ? "  ›  " + modelData.section : "")
                 width: ListView.view.width
                 height: 50
                 Accessible.role: Accessible.ListItem
@@ -288,10 +317,57 @@ Page {
         }
     }
 
+    // ---- the section's tabs (only when it holds more than one sub-page)
+    Row {
+        id: tabs
+        objectName: "settingsTabs"
+        readonly property bool shown: page.section !== null && page.section.pages.length > 1
+        visible: shown
+        anchors { left: list.right; leftMargin: 24; top: parent.top; topMargin: 8 }
+        height: shown ? 34 : 0
+        spacing: 4
+        Repeater {
+            model: tabs.shown ? page.section.pages : []
+            Item {
+                id: tab
+                required property var modelData
+                readonly property var entry: page.subs.find(s => s.id === modelData) || ({ title: modelData })
+                readonly property bool current: page.sub !== null && page.sub.id === modelData
+                width: tabText.implicitWidth + 24
+                height: 30
+                Accessible.role: Accessible.PageTab
+                Accessible.name: tab.entry.title
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.radiusSmall
+                    color: tab.current ? Theme.selected : (tabArea.containsMouse ? Theme.hover : "transparent")
+                    border.width: tab.current ? 1 : 0
+                    border.color: Qt.alpha(Theme.starlight, 0.16)
+                }
+                Text {
+                    id: tabText
+                    anchors.centerIn: parent
+                    text: tab.entry.title
+                    font.family: Theme.font
+                    font.pixelSize: Theme.body
+                    font.weight: tab.current ? Font.DemiBold : Font.Normal
+                    color: tab.current ? Theme.textPrimary : Theme.textSecondary
+                }
+                MouseArea {
+                    id: tabArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: page.currentSub = tab.modelData
+                }
+            }
+        }
+    }
+
     // ---- selected sub-page
     Loader {
         id: subLoader
-        anchors { left: list.right; right: parent.right; top: parent.top; bottom: parent.bottom }
+        anchors { left: list.right; right: parent.right; top: tabs.shown ? tabs.bottom : parent.top; bottom: parent.bottom }
         sourceComponent: page.sub === null ? null : (page.sub.url !== "" ? fileSub : schemaSub)
         property string loadedId: page.sub ? page.sub.id : ""
         onLoadedIdChanged: if (status === Loader.Ready) fade.restart()

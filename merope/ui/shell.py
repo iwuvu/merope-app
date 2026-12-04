@@ -14,6 +14,8 @@
 - Island (ui/island.py, qml/Island.qml): with config ui.surface = "island" (the default) a notch or tray click opens
   the island at the notch instead of the window (and a hover dwell opens it too, ui.island_hover); the island's
   "Open in a window" folds it into this window. ui.surface = "window" keeps the window-only behaviour.
+- QuickAsk (ui/quickask.py, qml/QuickAsk.qml): the Ask Merope bar, opened by the quick_ask hotkey or the tray; parked
+  off-screen while hidden like the other panels.
 """
 import contextlib
 import ctypes
@@ -111,6 +113,9 @@ class Shell(QObject):
         ctx.setContextProperty("Login", self.login)
         self.island = IslandController(self)
         ctx.setContextProperty("Peek", self.island)   # not "Island": that name is Island.qml
+        from .quickask import QuickAskController, register as register_quick_ask
+        self.quick_ask = QuickAskController(app)
+        ctx.setContextProperty("QuickAsk", self.quick_ask)
         self.main: QQuickWindow = self._load("Main.qml")
         self.consent: QQuickWindow = self._load("Consent.qml")
         self.onboarding: QQuickWindow = self._load("Onboarding.qml")
@@ -119,13 +124,20 @@ class Shell(QObject):
         self.launch.window = self.droplet
         self.island_window: QQuickWindow = self._load("Island.qml")
         self.island.window = self.island_window
+        self.quick_window: QQuickWindow = self._load("QuickAsk.qml")   # Ask Merope from anywhere (quickask.py)
+        self.quick_ask.window = self.quick_window
         self.windows = [w for w in (self.main, self.consent, self.onboarding, self.droplet, self.island_window,
-                                    self.login_window)
+                                    self.login_window, self.quick_window)
                         if w is not None]
         for w in self.windows:      # a hidden window can leave its frame outline on screen (DWM): clear it
             w.visibleChanged.connect(lambda vis, w=w: self._visible_changed(w, vis))
         if self.island_window is not None:
             self.island_window.activeChanged.connect(self.island._active_changed)
+        if self.quick_window is not None:
+            self.quick_window.activeChanged.connect(self.quick_ask.active_changed)
+        register_quick_ask(app, self.quick_ask)
+        from .tray_recent import TrayRecent   # the tray menu's recent chats and jobs (fx op tray_recent)
+        self.tray_recent = TrayRecent(self, self)
         register_island_settings(app, self.island)
         self.tour.showRequested.connect(self._show_onboarding)
         self.login.showRequested.connect(self._show_login)
@@ -158,14 +170,14 @@ class Shell(QObject):
             self._consent_started()
 
     def _style_late(self, w):
-        if self.native and w is not self.droplet and w is not self.island_window:
+        if self.native and w not in (self.droplet, self.island_window, self.quick_window):
             _dwm_style(int(w.winId()))
 
     def _visible_changed(self, w, vis):
         if vis:
             self._style_late(w)
         else:
-            if self.native and w is not self.droplet and w is not self.island_window:
+            if self.native and w not in (self.droplet, self.island_window, self.quick_window):
                 _dwm_unstyle(int(w.winId()))
             _clear_ghost(w, park=self.native and w in self._parkable())
 
@@ -173,8 +185,10 @@ class Shell(QObject):
         """Panels whose show path always sets their position (onboarding: _show_onboarding, consent:
         _consent_started, sign-in: _show_login), so they can wait off-screen while hidden. Main keeps its saved
         geometry; the droplet and island animate from their own rects. (2026-12-04: the never-shown "Sign in to
-        Claude" window sat mid-screen as a blank white box until it was parked too.)"""
-        return [w for w in (self.onboarding, self.consent, self.login_window) if w is not None]
+        Claude" window sat mid-screen as a blank white box until it was parked too. The Ask Merope bar is parked
+        too: quickask.open positions it every time.)"""
+        return [w for w in (self.onboarding, self.consent, self.login_window, getattr(self, "quick_window", None))
+                if w is not None]
 
     def _load(self, name: str):
         before = len(self.engine.rootObjects())

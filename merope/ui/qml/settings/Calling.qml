@@ -125,6 +125,7 @@ Page {
 
         Group {
             title: "Conversation"
+            advanced: true
             footer: "After you call a name, they keep listening for a moment so follow-ups need no name. \"That's all\" or \"thanks, bye\" ends it."
             SettingRow {
                 enabled: page.cb ? page.cb.enabled : true
@@ -159,6 +160,7 @@ Page {
                 enabled: page.cb ? page.cb.enabled : true
                 icon: "volume"
                 title: "Soft chime when they hear their name"
+                subtitle: "So you know they heard you, before they answer"
                 checked: page.cb ? page.cb.chime : true
                 onToggled: (on) => page.cb.setChime(on)
             }
@@ -166,6 +168,7 @@ Page {
 
         Group {
             title: "Pause listening"
+            advanced: true
             footer: "They never listen while they're speaking or while you hold the key."
             ToggleRow {
                 enabled: page.cb ? page.cb.enabled : true
@@ -179,6 +182,7 @@ Page {
                 enabled: page.cb ? page.cb.enabled : true
                 icon: "maximize"
                 title: "In full-screen apps and games"
+                subtitle: "Keep listening while a game or film fills the screen"
                 checked: page.cb ? page.cb.pauseFullscreen : true
                 onToggled: (on) => page.cb.setPauseFullscreen(on)
             }
@@ -194,6 +198,7 @@ Page {
 
         Group {
             title: "Test"
+            advanced: true
             footer: page.cb ? page.cb.learned : ""
             SettingRow {
                 objectName: "testRow"

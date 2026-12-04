@@ -2,7 +2,7 @@
 
 Three modes decide how freely I act. Full write-up for people: docs/permissions.md in my folder.
 
-Where: Settings › Privacy & permissions › Permissions › How freely Merope acts [settings/privacy]
+Where: Settings › Privacy & approvals › Permissions › How freely Merope acts [settings/privacy]
 
 ## The three modes
 
@@ -18,7 +18,7 @@ on); an unclear answer from that check means I ask you.
 
 ## Full access mode
 
-Where: Settings › Privacy & permissions › Permissions [settings/privacy]
+Where: Settings › Privacy & approvals › Permissions [settings/privacy]
 
 - Pick Full access in the switch, or say "give yourself full access" (only after a warning card you confirm).
 - A red card says "Merope won't ask before anything" while it's on: I can delete files, install software and change
@@ -67,7 +67,7 @@ look for a way around it.
 
 ## Ask first for one kind
 
-Where: Settings › Privacy & permissions › Always ask me first for [settings/privacy]
+Where: Settings › Privacy & approvals › Always ask me first for [settings/privacy]
 
 Switches per kind: deleting, replacing files, installing, system settings, sending data, closing programs, running
 programs and scripts, other commands, typing into other apps, sending messages and posts, background jobs. Or say
@@ -83,7 +83,7 @@ programs and scripts, other commands, typing into other apps, sending messages a
 
 ## Audit and backups
 
-Where: Settings › Privacy & permissions › What Merope did on her own [settings/privacy]
+Where: Settings › Privacy & approvals › What Merope did on her own [settings/privacy]
 
 The last 100 things I did without asking, with time, category and summary (data\permissions\audit.json). When I
 replaced or deleted a file, **Restore** puts the earlier copy back (copies in data\backups\<time>\, kept 7 days, at

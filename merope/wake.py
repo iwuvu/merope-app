@@ -53,6 +53,7 @@ DEFAULTS = {"enabled": False, "follow_s": 10, "sensitivity": "balanced", "chime"
 # mic_mode "push": hold the key to talk (the wake word and names still work). "open": the mic is always open and
 # everything you say is for Merope (no word, no key); holding the push-to-talk key mutes it while held.
 NOISE = re.compile(r"^(?:thanks?(?: you)?(?: (?:so|very) much)?(?: for watching)?|you|um+|uh+|hmm+|mm+|ah+|oh|"
+                   r"m+-?h+m+|uh-?huh|"
                    r"[^a-z]*)[\s.!?,]*$", re.I)
 
 
@@ -505,10 +506,18 @@ class Listener:
     # ---- state out (notch, tray, settings)
     def state(self) -> dict:
         p = self.persona(self.window_key) if self.window_key else None
-        on = self.running and self.reason not in ("paused", "quiet", "on_call", "fullscreen", "error", "muted")
+        # the live reason (a call found by poll_context counts at once, not at the next audio frame); "off" and
+        # "error" come only from start/stop and the device poll
+        reason = self.reason
+        if self.running and reason not in ("off", "error"):
+            try:
+                reason = self.pause_reason()
+            except Exception:  # noqa: BLE001
+                pass
+        on = self.running and reason not in ("paused", "quiet", "on_call", "fullscreen", "error", "muted")
         return {"enabled": bool(self.cfg["enabled"]), "running": self.running, "on": on,
                 "open": self.window_key is not None, "key": self.window_key or "",
-                "name": p["name"] if p else "", "color": p["color"] if p else "", "reason": self.reason,
+                "name": p["name"] if p else "", "color": p["color"] if p else "", "reason": reason,
                 "model": getattr(self.spotter, "desc", "") or "", "testing": time.time() < self.test_until}
 
     def _notify(self):
@@ -732,7 +741,7 @@ class Listener:
             return v
         if hail:
             text = hail[0].rstrip(" ,") + (". " if not hail[0].rstrip().endswith((".", "?", "!")) else " ") + text
-        self._start_turn(text, seg, stt_s)
+        self._start_turn(text, seg, stt_s, key=key)
         return v
 
     def _open_mic(self, seg):
@@ -798,8 +807,9 @@ class Listener:
             pass
         return True
 
-    def _start_turn(self, text, seg, stt_s):
-        self.open_window(self.window_key or self.lead(), chime=self.window_key is None)
+    def _start_turn(self, text, seg, stt_s, key=None):
+        """key: who the verdict named ("Atlas, ..." while Merope's window was open moves the window to Atlas)."""
+        self.open_window(key or self.window_key or self.lead(), chime=self.window_key is None)
         self._direct(self.window_key)        # a sister's window: her follow-ups stay with her
         self.turn_pending = True
         self.stats["turns"] += 1

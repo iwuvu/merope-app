@@ -16,6 +16,11 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+for _s in (sys.stdout, sys.stderr):   # the verdicts print "→": a Windows console (cp1252) can't, so never crash on it
+    try:
+        _s.reconfigure(errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
 
 from merope import addressee as A  # noqa: E402
 from merope import audio as AU  # noqa: E402

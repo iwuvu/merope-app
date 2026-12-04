@@ -290,6 +290,23 @@ class SettingsQml(unittest.TestCase):
         self.assertEqual(self.page.property("currentSub"), "shortcuts")
         self.assertEqual(self.page.property("revealed"), "Hold before listening")
 
+    def test_row_in_a_folded_group_opens_the_fold(self):
+        # Models > Seeing your screen sits under "More options": search opens the fold, then flashes the row
+        self.box.setProperty("text", "screenshot width")
+        pump(50)
+        r = self.results()[0]
+        self.assertEqual((r["page"], r["title"]), ("models", "Screenshot width"))
+        self.assertEqual(r["group"], "General")          # the section the page sits in
+        self.box.accepted.emit()
+        pump(200, until=lambda: self.page.property("revealed") == "Screenshot width")
+        self.assertEqual(self.page.property("currentSub"), "models")
+        self.assertEqual(self.page.property("revealed"), "Screenshot width")
+
+    def test_section_title_is_searchable(self):
+        self.box.setProperty("text", "listening microphone")
+        pump(50)
+        self.assertEqual(self.results()[0]["page"], "microphone")
+
     def test_no_results_then_clear(self):
         self.box.setProperty("text", "qqqqzz")
         pump(50)

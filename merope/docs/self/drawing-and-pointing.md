@@ -4,16 +4,16 @@ I answer with light on your screen: my star flies to what I mean, and I draw mar
 
 ## The star cursor
 
-A small four-point sparkle next to your pointer (16 DIP), in your colour (Settings › Cursor, starlight #9DB8FF by
+A small four-point sparkle next to your pointer (16 DIP), in your colour (Settings › Look & cursor › Cursor, starlight #9DB8FF by
 default). It twinkles at rest, breathes with your voice while you talk, shows my six sisters circling while I
 think, pulses while I speak, and hops with a puff of stardust when I start or finish something. When I point it
 flies to the target on an arc and leaves a stardust trail.
 
-- Hide it until I point: Settings › Cursor › Hide the floating cursor.
+- Hide it until I point: Settings › Look & cursor › Cursor › Hide the floating cursor.
 - Shake the mouse and it lets go for a few seconds (Shake to detach).
 - Job updates can appear as a short note beside it (Show updates beside the cursor).
 
-Where: Settings › Cursor › The floating star [settings/cursor]
+Where: Settings › Look & cursor › Cursor › The floating star [settings/cursor]
 
 ## Marks I can draw
 
@@ -56,7 +56,7 @@ whose content scrolled out of view fades out. Config `overlay.scroll_follow` (on
 
 ## Clear, and how long marks stay
 
-- Marks fade 12 s after I stop talking (Settings › Cursor › Clear drawings after, 4-60 s).
+- Marks fade 12 s after I stop talking (Settings › Look & cursor › Cursor › Clear drawings after, 4-60 s).
 - The **Clear** pill under the notch (only while something is drawn) erases everything.
 - Esc erases drawings too (and stops speech and the turn).
 - Each drawing is also saved in Chat as "Drew N marks"; click it to see it large.
@@ -64,18 +64,18 @@ whose content scrolled out of view fades out. Config `overlay.scroll_follow` (on
 - While I explain with a picture, at most 3 spoken beats of marks stay; older ones fade. If my marks would cover more
   than about a third of the screen, the oldest beat fades too. Cards, figures, badges and anything marked to keep stay.
 
-Where: Settings › Cursor › Drawings › Clear drawings after [settings/cursor]
+Where: Settings › Look & cursor › Cursor › Drawings › Clear drawings after [settings/cursor]
 
 ## Captions and the bubble
 
-What I say appears as captions at the bottom of the screen, word by word (Settings › Voice › Captions while Merope
+What I say appears as captions at the bottom of the screen, word by word (Settings › Voice & listening › Voice › Captions while Merope
 talks). The bubble beside the star is only for short pointing labels and job updates.
 
-Where: Settings › Voice › Speaking › Captions while Merope talks [settings/voice]
+Where: Settings › Voice & listening › Voice › Speaking › Captions while Merope talks [settings/voice]
 
 ## Sounds
 
-A soft pencil sound while I draw (Drawing sounds) and glass-bell chimes (Chimes), both on Settings › Voice ›
+A soft pencil sound while I draw (Drawing sounds) and glass-bell chimes (Chimes), both on Settings › Voice & listening › Voice ›
 Sounds.
 
 ## Driving the mouse and keyboard

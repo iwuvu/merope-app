@@ -23,7 +23,7 @@ first for", a card shows the task, folder, model, tools and connections, with **
 Queued (waiting for a free slot) → Working → Needs you → Done, Failed or Stopped. At most `jobs.max_parallel` (2)
 run at once. Every change shows as a card in the notch's dock (the star hops when a job is done or needs you) and
 chimes: launch, done, needs you, close. The agent speaks "I'm on '…'" at the start and the summary at the end
-(Settings › Agents › Speak when a job starts or finishes).
+(Settings › Helpers & routines › Agents › Speak when a job starts or finishes).
 
 ## Results and files
 
@@ -65,7 +65,7 @@ Where: Jobs › Archived [jobs]
 
 Each morning (after the greeting, under the same quiet rules) the model suggests 2-4 jobs from your memories and
 recent chat titles. They show under the notch with **Do it**, on the island's Home tab ("Electra could …") and in
-Jobs › Ideas for today with **Do it** and dismiss. Cached per day in data\proactive.json. Off: Settings › Agents ›
+Jobs › Ideas for today with **Do it** and dismiss. Cached per day in data\proactive.json. Off: Settings › Helpers & routines › Agents ›
 Suggest agent tasks.
 
 Where: Jobs › Ideas for today [jobs]
@@ -75,11 +75,11 @@ Where: Jobs › Ideas for today [jobs]
 Each job goes to the agent whose kind fits it best (keyword rules first, a tiny model call only when unclear):
 Electra research, Maia writing, Atlas code and files, Alcyone planning, Taygeta shopping, Celaeno data, Sterope
 browser and web, Pleione everything else. Change it in the job's details ("Change who runs this job") or ask for
-one by name. Rename agents and change voices in Settings › Agents.
+one by name. Rename agents and change voices in Settings › Helpers & routines › Agents.
 
 ## Routines
 
-Where: Settings › Routines [settings/routines]
+Where: Settings › Helpers & routines › Routines [settings/routines]
 
 A routine repeats a job: "every morning at 8, …" or "every 3 hours, …" (`create_routine` asks you once), or Settings
 › Routines › New routine. Each run starts a job without asking again. Checked every 30 s; skipped while its last job
@@ -87,10 +87,10 @@ is still queued or working; paused after 3 failures in a row. Only while I'm run
 
 ## Why didn't my job start?
 
-Where: Settings › Agents › Claude Code [settings/agents]
+Where: Settings › Helpers & routines › Agents › Claude Code [settings/agents]
 
 Check in this order:
-1. **Claude Code isn't installed or not found.** Settings › Agents shows "Not found" (or Jobs says "Jobs need the
+1. **Claude Code isn't installed or not found.** Settings › Helpers & routines › Agents shows "Not found" (or Jobs says "Jobs need the
    Claude Code CLI"). Install Claude Code, sign in with your Claude plan, then restart me ("Restart Merope to use
    it"). Without it, the jobs plugin registers nothing.
 2. **It's queued.** "Waiting for a free slot": the other jobs fill `jobs.max_parallel`. Raise "Jobs at the same

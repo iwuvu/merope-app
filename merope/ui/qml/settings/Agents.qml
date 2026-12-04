@@ -204,6 +204,7 @@ Page {
 
         Group {
             title: "Updates"
+            advanced: true
             ToggleRow {
                 icon: "volume"
                 title: "Speak when a job starts or finishes"
@@ -223,6 +224,7 @@ Page {
 
         Group {
             title: "Files"
+            advanced: true
             footer: "Each job gets its own folder here, with the results in output and the run logs in .merope."
             SettingRow {
                 icon: "folder"

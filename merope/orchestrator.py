@@ -15,6 +15,7 @@ import dataclasses
 import hmac
 import json
 import os
+import sys
 import threading
 import uuid
 from pathlib import Path
@@ -45,6 +46,10 @@ BUILTIN_ACTIONS: list[dict[str, Any]] = [
      "shortcut": None, "tier_badge": 3, "group": "Merope",
      "params": {"app": {"type": "string", "required": True}, "element": {"type": "string", "required": True},
                 "value": {"type": "string"}}},
+    {"action_id": "merope.quick_ask", "verb": "Ask Merope",
+     "label": "Send Merope a question from anywhere (the floating ask bar)",
+     "shortcut": "Option+Space" if sys.platform == "darwin" else "Ctrl+Alt+Space", "tier_badge": None,
+     "group": "Merope", "params": {"text": {"type": "string", "required": True}}},
     {"action_id": "merope.whatsapp_link", "verb": "Link WhatsApp",
      "label": "Link WhatsApp as a device (scan a QR from your phone); sends then skip the screen",
      "shortcut": None, "tier_badge": 1, "group": "Merope"},
@@ -224,7 +229,7 @@ class Orchestrator:
             aid = params.get("id") or params.get("action_id") or ""
             if aid == "merope.preflight":
                 return {"checks": preflight.run()}
-            if aid == "prompt.send":
+            if aid in ("prompt.send", "merope.quick_ask"):
                 inbox = self.data_dir / "inbox" / "palette_prompts.jsonl"
                 inbox.parent.mkdir(parents=True, exist_ok=True)
                 with inbox.open("a", encoding="utf-8") as f:

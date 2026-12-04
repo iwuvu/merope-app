@@ -240,6 +240,7 @@ Page {
 
         Group {
             title: "Seeing your screen"
+            advanced: true
             footer: "Screenshots never include Merope's own windows."
             SettingRow {
                 icon: "eye"
@@ -294,6 +295,7 @@ Page {
 
         Group {
             title: "Speech recognition"
+            advanced: true
             footer: "Cloud engines hear names and accents better; your voice is sent to that service only when its key "
                     + "is set. If one fails or runs out, the next one is used, and Whisper on this PC always answers last."
             SettingRow {

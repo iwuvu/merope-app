@@ -116,6 +116,7 @@ Page {
 
         Group {
             title: "Drawings"
+            advanced: true
             SettingRow {
                 icon: "clock"
                 title: "Clear drawings after"

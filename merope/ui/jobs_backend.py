@@ -216,6 +216,8 @@ class JobsBackend(_Live):
         jid = str(jid or "")
         if jid and jid != self._selected_id:
             self._selected_id = jid
+            if hasattr(self.mgr, "mark_seen"):    # an opened routine result is no longer unread
+                self.mgr.mark_seen(jid)
             self.refresh()
 
     @Slot(str, str)

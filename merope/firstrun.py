@@ -2,8 +2,9 @@
 
 The welcome tour (merope/ui/onboarding.py) opens with two gate steps built from this module:
 
-* "permissions": the OS grants Merope needs, each with a Grant button (system prompt) and an Open Settings
-  button, rechecked every 1.5 s. macOS: Accessibility, Screen Recording, Input Monitoring, Microphone.
+* "permissions" (only with config tour.permissions_first; by default every permission is asked when a feature
+  first needs it, merope/jit_perms.py): the OS grants Merope needs, each with a Grant button (system prompt) and
+  an Open Settings button, rechecked every 1.5 s. macOS: Accessibility, Screen Recording, Input Monitoring, Microphone.
   Windows: Microphone. Screen Recording and Input Monitoring only take effect after a restart, so the step offers
   "Restart Merope" and the tour comes back to the same step (config "onboarding_resume").
 * "account": pick Claude (Claude Code CLI) or ChatGPT (Codex CLI). Sign in installs the CLI when it's missing and

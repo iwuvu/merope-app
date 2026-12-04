@@ -4,11 +4,16 @@
     greeting with a small drawn "good morning" flourish
   - meeting countdown: an ICS calendar feed (any private iCal URL), fetched every 10 min; 2 minutes before a
     meeting Merope says "<title> starts in 2 minutes" and draws a note (+ a Join button for Teams/Zoom/Meet links)
+  - morning brief (merope/morning_brief.py, on by default): at the first activity after 06:00, at most three
+    sentences and a small card with what needs the user (approvals, sister questions, failed or unread routines,
+    today's Google Calendar). It carries the morning greeting when both are on.
   - idle check-in (off by default): a short "need a hand?" after N minutes without talking to Merope
   - morning task ideas (config jobs.suggest_tasks, default off; Settings > Agents > Suggest agent tasks): once each
     morning, after the greeting and under the same quiet rules, the model suggests 2-4 background jobs from the
     user's memories and recent chat titles (no screenshot). They wait in the Jobs page's Suggestions section (Do it /
     Dismiss); no buttons are drawn on the screen. Cached per day in data/proactive.json ("suggestions").
+    Every Do it / Dismiss is recorded per kind of idea ("suggestion_stats": acted / hidden); a kind hidden twice
+    is not suggested again (Grok Bot's suggestion cards record ACTED / HIDDEN).
 
 Quiet context (QuietContext.IsQuiet in HeyClicky): skip when a fullscreen app is in front, when Windows reports
 busy / presentation / quiet time / Focus assist, when another app is using the microphone (on a call), or when
@@ -265,6 +270,8 @@ class SuggestionBox:
             hit = next((i for i in (self.data.get("items", []) if self.has_today() else []) if i["id"] == sid), None)
             if hit is None:
                 return False
+            if hit.get("status") == "new" and status in ("started", "dismissed"):
+                self.record(suggestion_kind(hit), "acted" if status == "started" else "hidden")
             hit["status"] = status
             self._save()
         self._changed()
@@ -275,6 +282,19 @@ class SuggestionBox:
         title = value[len(SUGGEST_PREFIX):] if value.startswith(SUGGEST_PREFIX) else value
         hit = next((i for i in self.items() if i["title"] == title), None)
         return self.mark(hit["id"], status) if hit else False
+
+    # ---- what the user did with suggestions, per kind (kept across days)
+    def record(self, kind: str, what: str):
+        with self.lock:
+            st = self.state.setdefault("suggestion_stats", {}).setdefault(kind, {"acted": 0, "hidden": 0})
+            st[what] = int(st.get(what) or 0) + 1
+            st["last"] = time.time()
+            self._save()
+
+    def blocked_kinds(self) -> set:
+        """Kinds of suggestion the user hid twice: not suggested again."""
+        return {k for k, v in (self.state.get("suggestion_stats") or {}).items()
+                if int(v.get("hidden") or 0) >= HIDDEN_LIMIT}
 
     def shown_today(self) -> bool:
         return self.data.get("shown_day") == self.day()
@@ -290,6 +310,16 @@ class SuggestionBox:
                 fn()
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
+
+
+HIDDEN_LIMIT = 2
+
+
+def suggestion_kind(item: dict) -> str:
+    """'routine' for a make-this-a-routine offer, else the sister's line of work the idea was given to."""
+    if item.get("routine"):
+        return "routine"
+    return str(item.get("kind") or item.get("agent") or "idea")
 
 
 def due_reminders(state: dict, now: float) -> list[dict]:
@@ -340,6 +370,10 @@ def habit_routines(jobs: list[dict], offered: dict, now: float | None = None, da
 def generate_suggestions(app, box: SuggestionBox, chats_dir=None) -> list[dict]:
     """Ask the model (short, no screenshot) and cache today's ideas in the box."""
     prompt = suggestion_prompt(memory_texts(app), chat_titles(chats_dir), box.clock())
+    blocked = box.blocked_kinds()
+    if blocked - {"routine"}:
+        prompt += ("\nThe user dismissed these kinds of ideas twice; don't suggest them: "
+                   + ", ".join(sorted(blocked - {"routine"})) + ".")
     try:
         try:
             reply = app.complete(SUGGEST_SYSTEM, prompt, max_chars=1500)
@@ -348,11 +382,14 @@ def generate_suggestions(app, box: SuggestionBox, chats_dir=None) -> list[dict]:
     except Exception as e:  # noqa: BLE001 - no model / offline: no ideas today
         box.set_today([], error=f"{type(e).__name__}: {e}")
         return []
-    items = parse_suggestions(reply)
+    items = [i for i in parse_suggestions(reply) if suggestion_kind(i) not in blocked]
+    for n, i in enumerate(items, 1):
+        i["id"] = f"s{n}"
     try:   # plus "make this a routine?" for work the user keeps asking for (never more than one a day)
         mgr = getattr(app, "jobs", None)
         offered = box.state.setdefault("routine_offered", {})
-        for h in habit_routines(mgr.store.list(), offered)[:1] if mgr is not None else []:
+        habits = [] if mgr is None or "routine" in blocked else habit_routines(mgr.store.list(), offered)
+        for h in habits[:1]:
             offered[h["key"]] = time.time()
             items.append({"id": f"s{len(items) + 1}", "title": f"Make '{h['title'][:40]}' a routine",
                           "plan": f"You asked for this {h['times']} times lately; daily at {h['at']}?",
@@ -619,6 +656,9 @@ class Proactive:
         self.box = SuggestionBox(self.state, self._save)
         self.greeted_at = 0.0
         self._gen = None
+        from .morning_brief import Brief
+        self.brief = Brief(app, self.state, self._save)
+        self.brief_arm = Morning()
 
     @property
     def cfg(self) -> dict:
@@ -651,6 +691,7 @@ class Proactive:
             return
         self._calendar(now)
         self._reminders()
+        self._brief(now)
         self._morning(now)
         self._suggest(now)
         self._checkin()
@@ -691,9 +732,31 @@ class Proactive:
         except Exception:  # noqa: BLE001
             traceback.print_exc()
 
+    # ---- morning brief ("what needs you"); it carries the greeting when both are on
+    def _brief(self, now):
+        b = self.brief
+        if not b.enabled():
+            return
+        if "extras" in getattr(self.app, "plugins", {}) and not self.app.cfg.get("onboarding_done"):
+            return
+        if b.spoken_today(now):
+            b.refresh(now)
+            return
+        if b.firing:
+            return
+        idle = winutil.idle_seconds()
+        quiet = quiet_reason(self.app) if self.brief_arm.armed_at else None
+        if self.brief_arm.step(now, idle, quiet, self.state.get("brief_day"), b.window()):
+            today = now.date().isoformat()
+            greet = bool(self.cfg.get("morning", True)) and self.state.get("morning_last_day") != today
+            if greet:
+                self.greeted_at = time.time()
+            b.firing = True
+            threading.Thread(target=b.fire, args=(now, greet), daemon=True, name="brief").start()
+
     # ---- morning
     def _morning(self, now):
-        if not self.cfg.get("morning", True):
+        if not self.cfg.get("morning", True) or self.brief.enabled():
             return
         if "extras" in getattr(self.app, "plugins", {}) and not self.app.cfg.get("onboarding_done"):
             return  # the onboarding tour is today's hello
@@ -843,6 +906,18 @@ def reminders_line(app) -> str:
         f"{dt.datetime.fromtimestamp(r['at']).strftime('%a %H:%M')} {r['text'][:60]}" for r in up)
 
 
+def what_needs_me_tool(args, ctx):
+    """what_needs_me: the morning brief's list, now (approvals, sister questions, routines, today's calendar)."""
+    from . import morning_brief as mb
+    app = ctx.get("app") if isinstance(ctx, dict) else None
+    app = app or (_runner.app if _runner is not None else None)
+    if app is None:
+        return "error: not running"
+    now = dt.datetime.now().astimezone()
+    events = _runner.brief.events_now(now) if _runner is not None else []
+    return mb.text(mb.collect(app, events))
+
+
 def prompt_line(app) -> str:
     up = []
     line = ("Being proactive: you can set spoken reminders (remind), have a sister do something later or on repeat "
@@ -864,6 +939,9 @@ def setup(app):
         app.tools.register(Tool("remind", "a spoken reminder later ('remind me in 20 minutes to stretch'): text plus "
                                 "in_minutes, at HH:MM or on 'YYYY-MM-DD HH:MM'",
                                 '{"text": str, "in_minutes"?: int, "at"?: "HH:MM", "on"?: str}', "safe", remind_tool))
+        app.tools.register(Tool("what_needs_me", "what needs the user now: approvals and questions from sisters, "
+                                "failed, paused or unread routines, and today's calendar ('what needs me?', "
+                                "'anything waiting on me?')", "{}", "safe", what_needs_me_tool))
         app.add_prompt_extra(lambda: prompt_line(app))
         app.add_prompt_extra(lambda: reminders_line(app), dynamic=True)
     except Exception:  # noqa: BLE001

@@ -248,6 +248,41 @@ class QtBacked(unittest.TestCase):
             self.assertEqual(ids.index("companions"), ids.index("voice") + 1)
         self.assertEqual(ids[-2:], ["privacy", "about"])
 
+    def test_sections(self):
+        secs = self.app.pages._get_sections()
+        ids = [s["id"] for s in secs]
+        self.assertEqual(ids[0], "general")
+        self.assertLessEqual(len(secs), 10)
+        self.assertEqual(ids[-3:], ["privacy", "shortcuts", "about"])
+        listening = next(s for s in secs if s["id"] == "listening")
+        self.assertEqual(listening["pages"][:1], ["voice"])
+        self.assertIn("microphone", listening["pages"])
+        every = [p for s in secs for p in s["pages"]]
+        self.assertEqual(sorted(every), sorted(self.app.pages.ids("settings")))   # no page lost
+
+    def test_old_ids_and_section_ids_route(self):
+        reg = self.app.pages
+        self.assertEqual(reg.resolve_settings("voice"), "voice")            # an old page id is still a page
+        self.assertEqual(reg.resolve_settings("listening"), "voice")        # a section opens its first page
+        self.assertEqual(reg.resolve_settings("look"), "cursor")
+        self.assertEqual(reg.resolve_settings("permissions"), "privacy")    # alias
+        self.assertEqual(reg.resolve_settings("nope"), "")
+        self.assertEqual(reg.section_of("microphone")["title"], "Voice & listening")
+
+    def test_section_ids_open_in_qml(self):
+        from PySide6.QtCore import QObject
+        self.app.open_page("settings/look")
+        page = None
+        for _ in range(20):
+            pump(30)
+            page = self.shell.main.findChild(QObject, "settingsPage")
+            if page is not None and page.property("currentSub") == "cursor":
+                break
+        self.assertIsNotNone(page)
+        self.assertEqual(page.property("currentSub"), "cursor")
+        tabs = self.shell.main.findChild(QObject, "settingsTabs")
+        self.assertTrue(tabs.property("shown"))   # Look & cursor holds Cursor and Island & window
+
     def test_live_apply_hooks(self):
         cb = self.app.config_bridge
         cb.set("tts.speed", 1.25)
@@ -272,7 +307,7 @@ class QtBacked(unittest.TestCase):
     def test_keys_backend(self):
         k = kb.KeysBackend(self.app)
         names = [i["name"] for i in k._get_items()]
-        self.assertEqual(names[:3], ["push_to_talk", "stop", "dictation"])
+        self.assertEqual(names[:4], ["push_to_talk", "quick_ask", "stop", "dictation"])   # Ask Merope after talk
         ptt = self.app.hotkey("push_to_talk")
         self.assertTrue(k.assign("dictation", ptt).startswith("Already used by"))
         self.assertEqual(k.assign("dictation", "f9"), "")

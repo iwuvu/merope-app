@@ -325,16 +325,16 @@ class Speaker:
             return samples, sr
         return self.kokoro.create(text, voice=voice, speed=speed, lang=lang_for(voice))
 
-    def _synth_one(self, item):
-        gen, text, cb, voice, speed, overlap = item
-        if gen != self.gen:
-            return
+    def render(self, text, voice=None, speed=None, words=None, alive=None):
+        """One clip through the engine waterfall (ElevenLabs -> Edge -> Kokoro) without the queue: (samples, sr), or
+        None (no engine could say it, or alive() turned False on the way). words: filled with (start_s, word) when
+        the engine gives timings. Also used for the cached "mm" / "mhm" clips (merope/filler.py)."""
+        alive = alive or (lambda: True)
+        words = [] if words is None else words
         audio = None
-        words = []                 # [(start_s, word)] from Edge; estimated later for other voices
         plain = voice if isinstance(voice, str) else None
         engine = getattr(self, "engine", "")
-        if text is not _END and engine == "eleven" and not isinstance(voice, dict) \
-                and not (plain and not _eleven.is_voice(plain) and self.kokoro):
+        if engine == "eleven" and not isinstance(voice, dict)                 and not (plain and not _eleven.is_voice(plain) and self.kokoro):
             try:
                 audio = _eleven.synth(text, plain if _eleven.is_voice(plain) else self.eleven_voice,
                                       model=self.eleven_model or _eleven.DEFAULT_MODEL, speed=speed or self.speed,
@@ -345,10 +345,9 @@ class Speaker:
                 if self.eleven_ok:
                     print(f"[tts] elevenlabs unavailable ({e}); using the free voice", flush=True)
                 self.eleven_ok = False
-            if gen != self.gen:
-                return
-        if text is not _END and audio is None and engine in ("edge", "eleven") and not isinstance(voice, dict) \
-                and not (plain and not is_edge_voice(plain) and self.kokoro):
+            if not alive():
+                return None
+        if audio is None and engine in ("edge", "eleven") and not isinstance(voice, dict)                 and not (plain and not is_edge_voice(plain) and self.kokoro):
             v = plain if plain and is_edge_voice(plain) else self.edge_voice
             try:
                 audio = edge_synth(text, v, speed or self.speed, words=words)
@@ -357,9 +356,9 @@ class Speaker:
                 if self.edge_ok:
                     print(f"[tts] edge voice unavailable ({type(e).__name__}: {e}); using kokoro", flush=True)
                 self.edge_ok = False
-            if gen != self.gen:
-                return
-        if text is not _END and audio is None and self.kokoro:
+            if not alive():
+                return None
+        if audio is None and self.kokoro:
             v, sp = voice or self.voice, speed or self.speed
             try:
                 audio = self._kokoro(text, v, sp)
@@ -370,6 +369,18 @@ class Speaker:
                         audio = self.kokoro.create(text, voice=self.voice, speed=self.speed, lang=lang_for(self.voice))
                     except Exception as e2:  # noqa: BLE001
                         print(f"[tts] {e2}", flush=True)
+        return audio
+
+    def _synth_one(self, item):
+        gen, text, cb, voice, speed, overlap = item
+        if gen != self.gen:
+            return
+        audio = None
+        words = []                 # [(start_s, word)] from Edge; estimated later for other voices
+        if text is not _END:
+            audio = self.render(text, voice, speed, words, alive=lambda: gen == self.gen)
+            if gen != self.gen:
+                return
         self._play_q.put((gen, text, audio, cb, speed or self.speed, overlap, words if audio is not None else []))
 
     def _finish_line(self, queue_empty):

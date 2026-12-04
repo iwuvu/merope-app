@@ -19,11 +19,15 @@ import io
 import json
 import re
 import sys
+import threading
 import time
 import traceback
 
 from . import capture
 from . import driveverify as V
+from . import never_list as NL
+from . import stuck as S
+from . import walls as W
 from . import takeover as T
 from .tools import Tool
 
@@ -40,7 +44,13 @@ NO_CHECK = {"move", "wait", "scroll", "scroll_element", "done", "cannot", "zoom"
 LOG_KEEP = 6
 TAKE_BACK_PX = 60  # the user moved the mouse this far from where Merope left it -> stop
 CONTROL_CAP = 120
-ENDINGS = ("Finished", "UserTookOver", "SafetyStop", "CouldNotSee", "OutOfAgentMessages", "Failed")
+ENDINGS = ("Finished", "UserTookOver", "SafetyStop", "CouldNotSee", "OutOfAgentMessages", "Failed", "Stuck")
+MAX_HANDOVERS = 3   # "Your turn" cards per drive (never-listed app, sign-in/captcha/2FA wall) before she stops
+MAX_STUCK_ASKS = 2  # "I'm stuck" questions per drive; the next time she stops with ending Stuck
+WALL_POLL_S = 2.0   # while a wall is handed over: look this often whether it is gone (twice in a row = go on)
+DIFFERENT_WAY = "Try a different way"
+STOP = "Stop"
+DONE = "Done"
 INTERACTIVE = {"Button", "Edit", "ComboBox", "CheckBox", "RadioButton", "MenuItem", "TabItem", "ListItem", "TreeItem",
                "Hyperlink", "DataItem", "Slider", "SplitButton", "Spinner", "Document", "MenuBar", "Menu",
                "AXButton", "AXTextField", "AXTextArea", "AXCheckBox", "AXRadioButton", "AXMenuItem", "AXLink",
@@ -369,6 +379,14 @@ class StopDrive(Exception):
         self.ending = ending
 
 
+class NeverListed(StopDrive):
+    """A step would drive a never-listed app (merope/never_list.py): the user is asked to do it (Your turn card)."""
+
+    def __init__(self, block, step=""):
+        super().__init__(block.line(), "SafetyStop")
+        self.block, self.step = block, step
+
+
 class Driver:
     def __init__(self, app, goal, max_steps, cancelled, user_text=""):
         self.app, self.goal, self.max_steps = app, goal, max_steps
@@ -408,6 +426,17 @@ class Driver:
         self.talk = None                  # takeover.CursorTalk: step labels beside the cursor
         self.taught: list[str] = []       # "you showed me: ..." lines
         self.demo_dir = None              # tests: where demo files go (default data/demos)
+        self.stuck = S.StuckDetector()   # merope/stuck.py (OpenHands' stuck detector, adapted)
+        self.cur_fp = None                # fingerprint of this step's screenshot
+        self.asker = None                 # tests: a fake askuser.Asks (ask / answer)
+        self.handovers = 0                # "Your turn" cards so far
+        self.stuck_asks = 0
+        self.handed_fg = ""               # the never-listed app just handed to the user
+        self.never_ident = None           # tests: window -> never_list ident
+        self.point_ident = None           # tests: (x, y) -> never_list ident of the window there
+        self.wall_ocr = None              # tests: b64 -> words; default Windows/Apple OCR when the tree is thin
+        self.wall_ocr_on = bool(dcfg.get("wall_ocr", True))
+        self.wall_poll_s = WALL_POLL_S
         self.snap = bool(dcfg.get("snap", True)) and (getattr(app, "cfg", None) or {}).get("vision", {}).get(
             "snap_to_controls", True)
 
@@ -487,6 +516,10 @@ class Driver:
         """Auto mode for one step (merope/guard.py check_drive_step): refuse stops the drive, ask shows a card.
         Raises StopDrive with the outcome when the step must not run. target: the control's info when known."""
         from . import guard as G
+        if point is not None:
+            blk = NL.check(self._ident_at(*point))
+            if blk is not None:
+                raise NeverListed(blk, a.get("summary") or _step_label(a))
         reg = getattr(self.app, "tools", None)
         g = reg.guard if reg is not None and hasattr(reg, "guard") else G.Guard(self.app)
         mode = g.mode()
@@ -637,6 +670,9 @@ class Driver:
 
     def _perform_direct(self, a):
         p, act = self.p, a["action"]
+        blk = NL.check_launch(a.get("app") or a.get("url") or a.get("path") or "")
+        if blk is not None:
+            raise NeverListed(blk, a.get("summary") or _step_label(a))
         if act == "launch":
             w = p.launch_app(a["app"], wait_s=10)
             if not w:
@@ -1162,10 +1198,178 @@ class Driver:
         n = len(self.lead.lessons)
         line = self.lead.finish()       # saves data/demos/<goal>-<ts>.json (takeover.Lead, shared with the recipes)
         self.next_shot, self.shot_gray = None, None     # the screen changed under her: look again
+        self.stuck.mark_resumed()
         if len(self.lead.lessons) > n and line.startswith("you showed me: "):
             self.taught.append(line)
             self.log.append(f"(the user took over and {line[4:]}; go on from the screen as it is now)")
             self.vlog.line(taught=line)
+
+    # ------------------------------------------------------------------ never-list, walls, stuck: hand it to the user
+    def _ident(self, w) -> dict:
+        if self.never_ident is not None:
+            return self.never_ident(w) or {}
+        return NL.identity(w, self.p)
+
+    def _ident_at(self, x, y) -> dict:
+        if self.point_ident is not None:
+            return self.point_ident(x, y) or {}
+        return NL.at_point(x, y, self.p)
+
+    def _never_fg(self):
+        """The foreground window's Block when it is never-listed. Merope's own card in front is not one: _look
+        skips her windows and there is nothing to drive there."""
+        try:
+            fg = self.p.foreground()
+            if not fg or self.p.is_own_window(fg):
+                return None
+        except Exception:  # noqa: BLE001
+            return None
+        blk = NL.check(self._ident(fg))
+        return None if blk is not None and blk.category == "self" else blk
+
+    def _asks(self):
+        if self.asker is not None:
+            return self.asker
+        from . import askuser
+        return askuser.get(self.app)
+
+    def _hand_over(self, card: str, step: int, label: str, gone=None):
+        """The "Your turn" card: the user's input goes through, the halo says Your turn, and she waits for Done
+        (or, with gone(), until the thing that needed them has left the screen). None = go on; else the ending."""
+        self.handovers += 1
+        if self.handovers > MAX_HANDOVERS:
+            return self._end(f"Stopped: this task keeps needing you ({MAX_HANDOVERS} times already). {card}",
+                             "SafetyStop")
+        fx = getattr(self.app, "fx", None)
+        T.halo(fx, True, None, label[:80], step)
+        self.rail(line=card.split(". ", 1)[0])
+        self.vlog.line(handover=card)
+        if self.blocker:
+            self.blocker.pause(True)
+        asks = self._asks()
+        stop = threading.Event()
+        if gone is not None:
+            def poll():
+                seen = 0
+                while not stop.wait(self.wall_poll_s):
+                    try:
+                        seen = seen + 1 if gone() else 0
+                    except Exception:  # noqa: BLE001
+                        seen = 0
+                    if seen >= 2:
+                        print("[drive] the wall is gone: going on", flush=True)
+                        asks.answer(DONE)
+                        return
+            threading.Thread(target=poll, daemon=True, name="merope-wall-watch").start()
+        try:
+            ans = asks.ask(card, [DONE, STOP], self.cancelled)
+        finally:
+            stop.set()
+            if self.blocker:
+                self.blocker.pause(False)
+            if self.lead is not None:
+                self.lead.forget()       # what they typed there (a password, a code) is never a lesson
+            self._halo(step)
+        if ans is None or self.cancelled() or " ".join(str(ans).lower().split()) in ("stop", "cancel", "no"):
+            return self._end(f"Stopped at your turn: {card.split(': ', 1)[-1].split('. ')[0]}.", "UserTookOver")
+        self.log.append(f"{step}. (the user did this step themselves: {label}; go on from the screen as it is now, "
+                        "don't redo it)")
+        self.next_shot, self.shot_gray = None, None
+        self.stuck.mark_resumed()
+        return None
+
+    def _screen_words(self, shot=None) -> tuple:
+        """(window title + OCR words when the tree is thin, the controls' (role, name) pairs)."""
+        fields = [(str(getattr(e, "role", "")), str(getattr(e, "name", ""))) for e in self.controls.values()]
+        words = str(getattr(self.fg, "title", "") or "")
+        if len([n for _, n in fields if n.strip()]) < 3 and shot is not None and shot.images:
+            words += " " + self._ocr(self._raw_b64 or shot.images[0][0])
+        return words, fields
+
+    def _ocr(self, b64) -> str:
+        if self.wall_ocr is not None:
+            return self.wall_ocr(b64) or ""
+        if not self.wall_ocr_on:
+            return ""
+        try:
+            from . import ocr
+            if not ocr.available():
+                return ""
+            from PIL import Image
+            img = Image.open(io.BytesIO(base64.b64decode(b64)))
+            return " ".join(r.get("text", "") for r in ocr.read(img))
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _wall(self, shot):
+        try:
+            words, fields = self._screen_words(shot)
+            return W.detect(words, fields)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            return None
+
+    def _wall_gone(self) -> bool:
+        """A fresh look (accessibility tree + title) shows no wall. Merope's own card in front proves nothing."""
+        fg = self.p.foreground()
+        if not fg or self.p.is_own_window(fg):
+            return False
+        els = self.p.ax_tree(fg, max_nodes=300)
+        fields = [(str(getattr(e, "role", "")), str(getattr(e, "name", ""))) for e in els]
+        return W.detect(str(getattr(fg, "title", "") or ""), fields) is None
+
+    def _wall_handover(self, wall, step):
+        app_name = str(getattr(self.fg, "app", "") or "")
+        app_name = app_name[:-4] if app_name.lower().endswith(".exe") else app_name
+        self.log.append(f"{step}. found a {wall.kind} wall ({wall.why}); handed to the user")
+        label = {"login": "Your turn: sign in", "captcha": "Your turn: the human check",
+                 "2fa": "Your turn: the code"}[wall.kind]
+        return self._hand_over(wall.card(app_name), step, label, gone=self._wall_gone)
+
+    def _stuck_handover(self, why, step):
+        """Stuck (merope/stuck.py): say what's going on, offer "I'll show you" (take over) or a different route."""
+        self.stuck_asks += 1
+        if self.stuck_asks > MAX_STUCK_ASKS:
+            return self._end(f"Stopped: I'm stuck: {why}. Screenshots: {self.vlog.dir}", "Stuck")
+        self.vlog.line(stuck=why)
+        T.halo(getattr(self.app, "fx", None), True, None, "I'm stuck", step)
+        if self.blocker:
+            self.blocker.pause(True)
+        try:
+            ans = self._asks().ask(f"I'm stuck: {why}. Want to show me, or shall I try a different way?",
+                                   [T.SHOW_ME, DIFFERENT_WAY, STOP], self.cancelled)
+        finally:
+            if self.blocker:
+                self.blocker.pause(False)
+            self._halo(step)
+        a = " ".join(str(ans or "").lower().replace("’", "'").split())
+        if ans is None or self.cancelled() or a in ("stop", "cancel", "no"):
+            return self._end(f"Stopped: I was stuck ({why}) and you said stop.", "Stuck")
+        self.stuck.mark_resumed()
+        self.next_shot, self.shot_gray = None, None
+        if a in (T.SHOW_ME.lower(), "show me", "let me show you"):
+            self._show_me(step)
+            return None
+        last = self.stuck.steps[-1]["label"] if self.stuck.steps else "the last action"
+        said = "" if a == DIFFERENT_WAY.lower() else f" They said: {ans}"
+        self.log.append(f"{step}. STUCK ({why}). The user asked for a DIFFERENT route: don't repeat \"{last[:60]}\"; "
+                        "use another control, a keyboard shortcut, a menu, search, or a direct way (launch, open_url, "
+                        f"open_path).{said}")
+        return None
+
+    def _show_me(self, step):
+        """The user leads: the drive's own take-over watch records it (or a watch-only one when input isn't held)."""
+        self._halo(step, T.LEAD_LABEL)
+        self.rail(line="Show me: I'm watching. I go on when you stop for a few seconds; Esc stops me.")
+        if self.lead is not None and self.blocker is not None:
+            if self.lead.wait_for_user(self.cancelled) and self.lead.lessons:
+                line = self.lead.lessons[-1]
+                self.taught.append(line)
+                self.log.append(f"{step}. (the user took over and {line[4:] if line.startswith('you ') else line}; "
+                                "go on from the screen as it is now)")
+            return
+        from . import askuser
+        self.log.append(f"{step}. {askuser.watch_user(self.app, self.cancelled, self.goal)}")
 
     def run(self) -> str:
         block = ((getattr(self.app, "cfg", None) or {}).get("drive") or {}).get("block_input", True)
@@ -1220,9 +1424,38 @@ class Driver:
             who = self._elevated_fg()
             if who:
                 return self._end(f"Stopped: \"{who[:60]}\" runs as admin; I can't control it.", "SafetyStop")
+            blk = self._never_fg()
+            if blk is not None:
+                if blk.app == self.handed_fg:
+                    return self._end(f"Stopped: you did the {blk.app} part yourself, and I never look into or drive "
+                                     f"{blk.kind}, so I can't check it from here. {blk.line()}.", "SafetyStop")
+                out = self._hand_over(NL.your_turn(blk, f"the part of \"{self.goal[:120]}\" that happens in "
+                                                        f"{blk.app}"), step, f"Your turn in {blk.app}")
+                if out is not None:
+                    return out
+                self.handed_fg = blk.app
+                step -= 1
+                continue
+            self.handed_fg = ""
             app.set_state("thinking", "driving")
             try:
                 shot, controls = self._look(coords)
+                self.cur_fp = S.fingerprint(self._raw_b64 or (shot.images[0][0] if shot.images else None))
+                self.stuck.observed(self.cur_fp)
+                wall = self._wall(shot)
+                if wall is not None:
+                    out = self._wall_handover(wall, step)
+                    if out is not None:
+                        return out
+                    step -= 1
+                    continue
+                why = self.stuck.why()
+                if why:
+                    out = self._stuck_handover(why, step)
+                    if out is not None:
+                        return out
+                    shot, controls = self._look(coords)     # they may have shown her the way: look again
+                    self.cur_fp = S.fingerprint(self._raw_b64 or (shot.images[0][0] if shot.images else None))
                 reply = self._ask(shot, coords, step, controls)
             except Exception as e:  # noqa: BLE001
                 fails += 1
@@ -1276,6 +1509,20 @@ class Driver:
             self._rail_step(_step_label(a))
             try:
                 res = self._perform(a, shot, coords)
+            except NeverListed as e:
+                self._rail_step("", "fail")
+                if e.block.category == "self":      # her own window under the point: nothing for the user to do
+                    fails += 1
+                    self.log.append(f"{step}. {a['action']} not done: that point is on Merope's own window; never "
+                                    "act on it, act on the app's own controls")
+                    if fails >= MAX_FAILS:
+                        return self._end("Gave up: my own window kept being in the way.", "Failed")
+                    continue
+                self.log.append(f"{step}. {a['action']} not done: {e.block.line()}; the user was asked to do it")
+                out = self._hand_over(NL.your_turn(e.block, e.step), step, f"Your turn: {e.block.app}")
+                if out is not None:
+                    return out
+                continue
             except StopDrive as e:
                 self._rail_step("", "fail")
                 self.log.append(f"{step}. {a['action']} not done: {e}")
@@ -1315,6 +1562,7 @@ class Driver:
                 self.evidence.append(f"{step}. {_step_label(a)[:70]}: {why[:100]}")
                 res = f"{res} (checked: {why[:80]})"
             self._rail_step("", "done")
+            self.stuck.acted(a, self.cur_fp, _step_label(a))
             fails = 0
             last = a["summary"]
             self.log.append(f"{step}. {res}" + (f" - {a['summary']}" if a["summary"] else ""))
@@ -1337,7 +1585,8 @@ class Driver:
             pass
         self.ending = ending
         first = msg.split("\n", 1)[0]
-        self.rail({"Finished": "Done", "UserTookOver": "Stopped", "SafetyStop": "Stopped"}.get(ending, "Failed"), first)
+        self.rail({"Finished": "Done", "UserTookOver": "Stopped", "SafetyStop": "Stopped", "Stuck": "Stopped"}.get(
+            ending, "Failed"), first)
         self.vlog.line(ending=ending, message=first, evidence=self.evidence[-6:])
         tail = "\n".join(self.log[-LOG_KEEP:])
         ev = ("\nEvidence:\n" + "\n".join(f"- {e}" for e in self.evidence[-6:])) if self.evidence else ""
@@ -1359,16 +1608,12 @@ def _target_words(a: dict) -> str:
 
 
 def _step_label(a: dict) -> str:
-    """A short row for the task rail: the model's own summary, else the action in words."""
+    """A short row for the task rail and the cursor: the model's own summary, else the action in human words
+    (merope/step_words.py: "Clicking around", "Typing", "Waiting for it to load")."""
     if a.get("summary"):
         return a["summary"]
-    act = a["action"]
-    return {"click": "Clicking", "double_click": "Double-clicking", "right_click": "Right-clicking",
-            "move": "Pointing", "fill": f"Filling in \"{a.get('text', '')[:30]}\"", "drag": "Dragging",
-            "type": f"Typing \"{a.get('text', '')[:30]}\"", "key": f"Pressing {a.get('keys', '')}",
-            "scroll": "Scrolling", "wait": "Waiting for it to load", "click_element": f"Clicking [{a.get('id')}]",
-            "fill_element": f"Filling in [{a.get('id')}]", "launch": f"Opening {a.get('app', '')}",
-            "open_url": "Opening the link", "open_path": "Opening the file"}.get(act, act)
+    from .step_words import action_step
+    return action_step(a.get("action", ""), a)
 
 
 _pending_target = {}

@@ -1,31 +1,53 @@
 # Settings
 
-Open Settings from the sidebar, the island's Settings tab, Ctrl+, in the window, or the tray menu. Each sub-page
-below has a page id: `settings/<id>` opens it. Changes save on their own (to config.json, after a moment) and most
-apply at once; a gold "Restart" chip means that one needs Merope restarted.
+Open Settings from the sidebar, the island's Settings tab, Ctrl+, in the window, or the tray menu's Settings….
+Settings has 8 sections on the left; a section with several pages shows them as tabs at the top. Every row has one
+plain sentence under it, and rarely used groups fold under **More options** (click to open; search opens them for
+you). Each page below has a page id: `settings/<id>` opens it, and a section id opens its first page
+(`settings/listening` opens Voice). Changes save on their own (to config.json, after a moment) and most apply at
+once; a gold "Restart" chip means that one needs Merope restarted.
 
-## All settings pages
+## All settings sections and pages
 
-| Page | Page id | What it's for | Details in |
-|---|---|---|---|
-| General | settings/general | Startup, proactive help, display | this file |
-| Island & window | settings/appearance | What the notch opens | this file |
-| Models | settings/models | Which AI answers, screenshots, speech recognition | this file |
-| Voice | settings/voice | Voice, speed, captions, sounds, speaker | settings-sound-and-keys |
-| Companions | settings/companions | Merope and Atlas, banter, chatter, quiet | settings-sound-and-keys |
-| Microphone | settings/microphone | Which mic, live test | settings-sound-and-keys |
-| Dictation | settings/dictation | F8 typing by voice, word list, language | settings-sound-and-keys |
-| Shortcuts | settings/shortcuts | Talk, stop and dictation keys | settings-sound-and-keys |
-| Cursor | settings/cursor | Star colour, drawings, the floating star | settings-sound-and-keys |
-| Calling (being built) | settings/calling | Calling us by name | settings-sound-and-keys |
-| Agents | settings/agents | Background jobs and the Pleiades agents | settings-jobs-and-privacy |
-| Routines | settings/routines | Jobs on a schedule | settings-jobs-and-privacy |
-| Integrations | settings/integrations | Connected apps and custom connectors | settings-jobs-and-privacy |
-| HeyClicky updates | settings/heyclicky | The HeyClicky watch | settings-jobs-and-privacy |
-| Privacy & permissions | settings/privacy | Permission mode, audit, what's kept | settings-jobs-and-privacy |
-| About | settings/about | Versions, models, log | settings-jobs-and-privacy |
+| Section (id) | Page | Page id | What it's for | Details in |
+|---|---|---|---|---|
+| General (general) | General | settings/general | Startup, proactive help, display | this file |
+| | Models | settings/models | Which AI answers, screenshots, speech recognition | this file |
+| | Updates | settings/updates | New versions, going back | this file |
+| Voice & listening (listening) | Voice | settings/voice | Voice, speed, captions, sounds, speaker | settings-sound-and-keys |
+| | Companions | settings/companions | Merope and Atlas, banter, chatter, quiet | settings-sound-and-keys |
+| | Microphone | settings/microphone | Which mic, live test | settings-sound-and-keys |
+| | Calling | settings/calling | Calling us by name | settings-sound-and-keys |
+| | Dictation | settings/dictation | F8 typing by voice, word list, language | settings-sound-and-keys |
+| Look & cursor (look) | Cursor | settings/cursor | Star colour, drawings, the floating star | settings-sound-and-keys |
+| | Island & window | settings/appearance | What the notch opens | this file |
+| Helpers & routines (helpers) | Agents | settings/agents | Background jobs and the Pleiades agents | settings-jobs-and-privacy |
+| | Routines | settings/routines | Jobs on a schedule | settings-jobs-and-privacy |
+| Connections (connections) | Integrations | settings/integrations | Connected apps and custom connectors | settings-jobs-and-privacy |
+| | Telegram | settings/telegram | Talk to Merope from your phone | this file |
+| Privacy & approvals (privacy) | Privacy & approvals | settings/privacy | Permission mode, audit, what's kept | settings-jobs-and-privacy |
+| Shortcuts (shortcuts) | Shortcuts | settings/shortcuts | Talk, stop, dictation and Ask Merope keys | settings-sound-and-keys |
+| About (about) | About | settings/about | Versions, models, log | settings-jobs-and-privacy |
+| | HeyClicky updates | settings/heyclicky | The HeyClicky watch | settings-jobs-and-privacy |
 
-Privacy & permissions and About always stay last.
+A plugin's own page gets a section of its own, just before Privacy & approvals. Old names still work as page ids
+(`settings/permissions` opens Privacy & approvals, `settings/island` opens Island & window).
+
+## Ask Merope from anywhere
+
+Press Ctrl+Alt+Space on Windows (Option+Space on a Mac) in any app: a small bar floats at the top of the screen.
+Type and press Enter; it goes to me like the chat box, and the bar hides. Esc closes it. Change the key in
+Settings › Shortcuts › Ask Merope. The tray's "Ask Merope…" opens the same bar.
+
+Where: Settings › Shortcuts › Ask Merope [settings/shortcuts]
+
+## Permissions, only when needed
+
+I don't ask for every permission when you start. I ask the first time something needs one, with one sentence
+saying why and a button that opens the right page of your system settings: the microphone the first time you hold
+the talk key, Screen Recording (Mac) the first time I need to look at your screen, Accessibility (Mac) the first
+time I need to click or type for you, Input Monitoring (Mac) when the talk key can't be heard. Each card shows once
+per session; Settings › Privacy & approvals and Help › checks list them all.
 
 ## General
 
@@ -54,7 +76,7 @@ Display
 
 ## Island & window
 
-Where: Settings › Island & window [settings/appearance]
+Where: Settings › Look & cursor › Island & window [settings/appearance]
 
 The notch
 - **Clicking the notch or the tray star opens**: Island (hangs from the notch with every tab) or Window (the full
@@ -65,7 +87,7 @@ The notch
 
 ## Models
 
-Where: Settings › Models [settings/models]
+Where: Settings › General › Models [settings/models]
 
 Provider
 - **Answers come from**: the provider (Claude subscription (Claude Code), Local (Ollama), Rented GPU / custom

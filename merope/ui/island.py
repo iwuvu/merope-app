@@ -632,7 +632,7 @@ class IslandController(QObject):
         st = self.app.bridge.state
         if getattr(self.app, "paused", False):
             return "Listening is paused"
-        names = {"listening": "Listening…", "transcribing": "Got it…", "thinking": "Thinking…",
+        names = {"listening": "Listening…", "transcribing": "Got it…", "thinking": "Thinking it through…",
                  "speaking": "Speaking", "error": "Something went wrong"}
         if st in names:
             return names[st] + (f" · {self.app.bridge.stateDetail}" if self.app.bridge.stateDetail else "")

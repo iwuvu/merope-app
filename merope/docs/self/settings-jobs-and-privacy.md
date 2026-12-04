@@ -4,7 +4,7 @@ Rows of the Agents, Routines, Integrations, HeyClicky updates, Privacy & permiss
 
 ## Agents
 
-Where: Settings › Agents [settings/agents]
+Where: Settings › Helpers & routines › Agents [settings/agents]
 
 Claude Code
 - **Claude Code CLI**: its path and a chip: Ready, Not found, or "Restart Merope to use it" (installed after I
@@ -35,7 +35,7 @@ Files
 
 ## Routines
 
-Where: Settings › Routines [settings/routines]
+Where: Settings › Helpers & routines › Routines [settings/routines]
 
 - **New routine** (top right or in the empty state): Title, "What the job does each time", When: **Every** N
   minutes or **Daily at** HH:MM (24-hour). **Add routine**. You OK it once; after that each run starts a job
@@ -49,7 +49,7 @@ Where: Settings › Routines [settings/routines]
 
 ## Integrations
 
-Where: Settings › Integrations [settings/integrations]
+Where: Settings › Connections › Integrations [settings/integrations]
 
 - At the top: the click-to-connect list (search, CONNECTED, AVAILABLE INTEGRATIONS). See integrations.
 - **Add custom connector**: Remote server (URL) or Command on this PC; Name, Server URL or Command, API token
@@ -61,7 +61,7 @@ Where: Settings › Integrations [settings/integrations]
 
 ## HeyClicky updates
 
-Where: Settings › HeyClicky updates [settings/heyclicky]
+Where: Settings › About › HeyClicky updates [settings/heyclicky]
 
 - Header: **Check now** ("Checking…"), a status line, "Latest on the changelog" and "Installed on this PC".
 - Watching: **Watch for HeyClicky updates** (`heyclicky_watch.enabled`, on), **Tell me out loud**
@@ -73,7 +73,7 @@ Where: Settings › HeyClicky updates [settings/heyclicky]
 
 ## Privacy & permissions
 
-Where: Settings › Privacy & permissions [settings/privacy]
+Where: Settings › Privacy & approvals [settings/privacy]
 
 Permissions
 - **How freely Merope acts**: Auto | Ask first | Full access. `permissions.mode`, default `auto`.
@@ -82,13 +82,13 @@ Permissions
 - **Background jobs get full access too** (Full access only): jobs skip every check (bypassPermissions).
   `permissions.jobs_bypass`, default off. A red card warns while Full access is on.
 
-Where: Settings › Privacy & permissions › Always ask me first for [settings/privacy]
+Where: Settings › Privacy & approvals › Always ask me first for [settings/privacy]
 - **Always ask me first for**: switches for Deleting files, Replacing existing files, Installing or removing
   software, System settings, Sending data off this PC, Closing programs, Running programs and scripts, Other
   commands, Typing into other apps, Sending messages and posts, Background jobs. `permissions.overrides.<key>` =
   "ask". Payments, passwords and security always ask anyway.
 
-Where: Settings › Privacy & permissions › What Merope did on her own [settings/privacy]
+Where: Settings › Privacy & approvals › What Merope did on her own [settings/privacy]
 - **What Merope did on her own**: the last 100 actions without asking (summary, time, category); **Restore** on
   ones with a backup. "Nothing yet" when empty. **Backups**: the data\backups folder, **Open**, **Clear list**.
 

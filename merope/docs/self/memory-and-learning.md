@@ -56,7 +56,7 @@ A bare one-off like "shorter" twice in a short while turns it on too ("noticed")
 Where: Memory › Forget everything [memory]
 
 **Forget everything** asks "Forget all N memories, your profile and answer style? This can't be undone." and wipes
-them. Chat history is separate: Settings › Privacy & permissions › What Merope keeps › Chat history › Clear
+them. Chat history is separate: Settings › Privacy & approvals › What Merope keeps › Chat history › Clear
 history.
 
 ## Agent notes

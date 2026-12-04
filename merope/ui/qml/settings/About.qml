@@ -71,13 +71,14 @@ Page {
         Group {
             title: "Right now"
             InfoRow { icon: "model"; title: "Model"; subtitle: page.info.provider || ""; value: page.info.model || ""; mono: true }
-            InfoRow { icon: "volume"; title: "Voice"; value: page.info.voice || "" }
-            InfoRow { icon: "mic"; title: "Speech recognition"; value: page.info.stt || "" }
-            InfoRow { icon: "agents"; title: "Claude Code CLI"; value: page.info.claudeCli ? "Installed" : "Not found" }
+            InfoRow { icon: "volume"; title: "Voice"; subtitle: "The voice that reads her answers"; value: page.info.voice || "" }
+            InfoRow { icon: "mic"; title: "Speech recognition"; subtitle: "Turns what you say into words, on this computer"; value: page.info.stt || "" }
+            InfoRow { icon: "agents"; title: "Claude Code CLI"; subtitle: "What background helpers run on"; value: page.info.claudeCli ? "Installed" : "Not found" }
         }
 
         Group {
             title: "Versions"
+            advanced: true
             InfoRow { icon: "settings"; title: "Python"; value: page.info.python || ""; mono: true }
             InfoRow { icon: "settings"; title: "Qt (PySide6)"; value: page.info.qt || ""; mono: true }
             InfoRow { icon: "settings"; title: "Windows"; value: page.info.windows || ""; mono: true }

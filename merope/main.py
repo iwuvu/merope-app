@@ -30,11 +30,12 @@ from .protocol import LineParser, next_steps_on, system_for, to_norm, trim_histo
 from .providers import make_provider  # noqa: E402
 from .snap import snap_mark  # noqa: E402
 from .tools import MAX_ROUNDS, ToolRegistry  # noqa: E402
+from .taptalk import TAP_HOLD_S  # noqa: E402
 
 PLUGINS = ["memory", "page_reader", "system_tools", "dictation", "drive", "browser_cdp", "jobs", "proactive",
            "companions", "highlighter", "extras", "heyclicky_watch", "skills", "soul", "wake",
             "updater", "telegram", "connectors", "notetaker", "askuser", "capabilities", "knowhow", "progress", "teach",
-            "bargein"]
+            "bargein", "taptalk", "filler", "guided"]
 
 
 # marks snapped to the UI control under them (HeyClicky: only `target`/`hover`; ring/box/highlight are drawn as given)
@@ -105,6 +106,11 @@ class App(UiHost):
         self.busy = threading.Lock()
         self.last_activity = time.time()
         self.paused = False  # tray "Pause listening": push-to-talk ignored until resumed
+        self._tap = None              # tap to talk: the TapSession while a tapped recording runs (merope/taptalk.py)
+        self._tap_lock = threading.Lock()
+        self._swallow_release = False  # the key-up of a press that ended a tapped recording
+        self._rec_t0 = 0.0
+        self._rec_listeners = []      # fn(block) for every recorded block (tap end-pointing, backchannels)
         self.add_hotkey("push_to_talk", cfg.get("hotkey", "right ctrl"), self.on_press, self.on_release)
         self.add_hotkey("stop", cfg.get("clear_key", "esc"), self.cancel)
         self._load_plugins()
@@ -172,6 +178,10 @@ class App(UiHost):
     def on_fx_event(self, fn):
         """fn(event dict) for events from the overlay process (clicks, highlights, tray menu)."""
         self._fx_handlers.append(fn)
+
+    def add_mark_hook(self, fn):
+        """fn(mark dict) for each mark a turn draws (merope/guided.py arms on a walkthrough ring that waits)."""
+        self.__dict__.setdefault("_mark_hooks", []).append(fn)
 
     def consent(self, title, detail, allow_label="Allow", can_always=True, can_later=None, later_key=None) -> str:
         """Ask the user (blocking; never call on the UI thread). Returns "allow", "always", "deny" or "notnow".
@@ -391,6 +401,11 @@ class App(UiHost):
     def _on_fx_event(self, ev: dict):
         if ev.get("event") in ("notch_click", "card_click", "tray_open"):
             self.open_page(ev.get("page") or "chat")
+        elif ev.get("event") == "tray_item":   # a recent chat or job from the tray menu: the window, on it
+            args = ev.get("args") if isinstance(ev.get("args"), dict) else {}
+            self.open_page(ev.get("page") or "chat", **args)
+        elif ev.get("event") == "tray_ask":    # tray "Ask Merope…": the floating ask bar (merope/ui/quickask.py)
+            self.ui(lambda: getattr(self, "quick_ask", None) is not None and self.quick_ask.open())
         elif ev.get("event") == "tray_quit":
             self.ui(self.quit)
         elif ev.get("event") == "tray_pause":
@@ -472,16 +487,18 @@ class App(UiHost):
         "right windows": {"right windows"},
     }
 
-    def _bind_modifier_ptt(self, key, on_press, on_release):
+    def _bind_modifier_ptt(self, key, on_press, on_release, on_tap=None):
         """Hold a modifier (e.g. Ctrl) alone to talk. Ctrl is also used for shortcuts, so talking only starts
         when the key has been held for ptt_hold_delay_s with no other key pressed and no mouse button held;
-        Ctrl+C, Ctrl+click and quick taps are left alone."""
+        Ctrl+C and Ctrl+click are left alone. A quick tap of the key alone calls on_tap (tap to talk). The rules
+        live in hotkeys.HoldPTT (shared with the Mac backend); this feeds it the keyboard library's events."""
         import ctypes
 
         import keyboard
+
+        from .hotkeys import HoldPTT
         names = self._MODIFIER_NAMES[key]
         hold = float(self.cfg.get("ptt_hold_delay_s", 0.2))
-        st = {"down": False, "committed": False, "aborted": False, "timer": None}
 
         def mouse_busy():
             u = ctypes.windll.user32
@@ -496,43 +513,14 @@ class App(UiHost):
             u = ctypes.windll.user32
             return any(u.GetAsyncKeyState(vk) & 0x8000 for vk in vks)
 
-        def commit():
-            if st["down"] and not key_held():
-                st["down"] = False  # the key-up never reached us (lock screen, UAC, hook reset): don't get stuck
-                return
-            if st["down"] and not st["aborted"] and not st["committed"] and not mouse_busy():
-                st["committed"] = True
-                on_press()
+        ptt = HoldPTT(on_press, on_release, hold, key_held=key_held, mouse_busy=mouse_busy, on_tap=on_tap)
 
         def hook(e):
             name = (e.name or "").lower()
             if name in names:
-                if e.event_type == "down":
-                    if st["down"]:
-                        if key_held():
-                            return  # key auto-repeat
-                        # a lost key-up left us thinking it is still down: treat this as a fresh press
-                        if st["timer"]:
-                            st["timer"].cancel()
-                        if st["committed"]:
-                            st["committed"] = False
-                            if on_release:
-                                on_release()
-                    st.update(down=True, committed=False, aborted=mouse_busy())
-                    t = threading.Timer(hold, commit)
-                    t.daemon = True
-                    st["timer"] = t
-                    t.start()
-                else:
-                    st["down"] = False
-                    if st["timer"]:
-                        st["timer"].cancel()
-                    if st["committed"]:
-                        st["committed"] = False
-                        if on_release:
-                            on_release()
-            elif e.event_type == "down" and st["down"] and not st["committed"]:
-                st["aborted"] = True  # Ctrl+<key>: a shortcut, not push-to-talk
+                (ptt.down if e.event_type == "down" else ptt.up)()
+            elif e.event_type == "down":
+                ptt.other_key()   # Ctrl+<key>: a shortcut, not push-to-talk
 
         keyboard.hook(hook)
 
@@ -547,7 +535,13 @@ class App(UiHost):
             if not key:
                 continue
             if name == "push_to_talk" and key.lower() in self._MODIFIER_NAMES:
-                self._bind_modifier_ptt(key.lower(), on_press, on_release)
+                self._bind_modifier_ptt(key.lower(), on_press, on_release, on_tap=self._tap_fn())
+                continue
+            if "+" in key.strip("+"):   # a combo ("ctrl+alt+space", Ask Merope): fires once per press
+                try:
+                    keyboard.add_hotkey(key, lambda f=on_press: f(), suppress=False, trigger_on_release=False)
+                except ValueError as e:
+                    print(f"[hotkey] {name}={key!r}: {e}", flush=True)
                 continue
             try:
                 keyboard.on_press_key(key, lambda e, f=on_press: f(), suppress=False)
@@ -569,7 +563,8 @@ class App(UiHost):
             if not key:
                 continue
             try:
-                hk.bind(name, key, on_press, on_release, ptt=(name == "push_to_talk"), cfg=self.cfg)
+                hk.bind(name, key, on_press, on_release, ptt=(name == "push_to_talk"), cfg=self.cfg,
+                        on_tap=self._tap_fn() if name == "push_to_talk" else None)
             except ValueError as e:
                 print(f"[hotkey] {name}={key!r}: {e}", flush=True)
         hk.start()
@@ -609,9 +604,80 @@ class App(UiHost):
         except Exception:  # noqa: BLE001
             return False
 
+    def _tap_on(self) -> bool:
+        from .taptalk import tcfg
+        return bool(tcfg(self.cfg)["tap_to_talk"])
+
+    def _tap_fn(self):
+        """What a quick tap of the push-to-talk key does (None: taps are left alone, as before tap to talk)."""
+        return self.toggle_talk if self._tap_on() else None
+
+    def toggle_talk(self) -> bool:
+        """Tap to talk (the key tapped, the chat's mic button): start a recording that ends on the next tap, after
+        1.6 s of quiet following speech, or after 60 s (merope/taptalk.py). True when it started or sent one."""
+        self.last_activity = time.time()
+        if getattr(self, "_tap", None) is not None:
+            self._finish_tap("tap")
+            return True
+        if self.paused or self._open_mic() or (self.recorder and self.recorder._stream):
+            return False   # a held recording is running, or the mic is always open anyway
+        self.on_press()
+        if self.recorder and self.recorder._stream:
+            self._enter_tap()
+            return True
+        return False
+
+    def _enter_tap(self):
+        from .taptalk import TapSession
+
+        def done(reason):
+            self._finish_tap(reason)
+        with self._tap_lock:
+            if getattr(self, "_tap", None) is not None:
+                return
+            self._tap = TapSession(self.cfg, done)
+        print("[tap] recording; tap again to send", flush=True)
+        self.set_state("listening", "Tap again to send")
+        self.emit("tap_talk", on=True)
+
+    def _finish_tap(self, reason="tap", send=True):
+        with self._tap_lock:
+            tap, self._tap = self._tap, None
+        if tap is None:
+            return
+        tap.close()
+        self.emit("tap_talk", on=False)
+        if not (self.recorder and self.recorder._stream):
+            return
+        if send:
+            self._send_recording()
+        else:
+            try:
+                self.recorder.stop()
+            except Exception:  # noqa: BLE001
+                self.recorder._stream = None
+            pending.clear()
+            self.fx.send(op="ptt", down=False)
+            self.emit("ptt", down=False)
+
+    def _on_rec_chunk(self, block):
+        pending.append_audio(block)
+        tap = getattr(self, "_tap", None)
+        if tap is not None:
+            tap.feed(block)
+        for fn in list(getattr(self, "_rec_listeners", ())):
+            try:
+                fn(block)
+            except Exception:  # noqa: BLE001
+                pass
+
     def on_press(self):
         self.last_activity = time.time()
         if self.paused:
+            return
+        if getattr(self, "_tap", None) is not None:   # a tapped recording is running: pressing the key again sends it
+            self._swallow_release = True
+            self._finish_tap("key")
             return
         self.prewarm()
         if self._open_mic():   # always-open mic: the key mutes while held (merope/wake.py)
@@ -630,6 +696,13 @@ class App(UiHost):
             except Exception:  # noqa: BLE001
                 self.recorder._stream = None
         if self.recorder and not self.recorder._stream:
+            try:   # the microphone is switched off in the OS: say why and link the right settings page, once
+                from . import jit_perms
+                if not jit_perms.need("microphone", self):
+                    self.set_state("error", "Microphone is off")
+                    return
+            except Exception:  # noqa: BLE001
+                pass
             if self._asking():
                 self.speaker.interrupt()   # a task waits on her question: the words answer it, don't cancel it
             else:
@@ -642,7 +715,8 @@ class App(UiHost):
                 self.fx.send(op="say", text="I can't hear you: no microphone is connected.")
                 return
             pending.begin()
-            self.recorder.on_chunk = pending.append_audio
+            self._rec_t0 = time.perf_counter()
+            self.recorder.on_chunk = self._on_rec_chunk
             self.set_state("listening")
             self.fx.send(op="ptt", down=True)  # the highlighter listens for this
             self.emit("ptt", down=True)
@@ -653,6 +727,18 @@ class App(UiHost):
             self.emit("ptt", down=False)
             self.set_state("idle")
             return
+        if getattr(self, "_swallow_release", False):
+            self._swallow_release = False
+            return
+        if not (self.recorder and self.recorder._stream) or getattr(self, "_tap", None) is not None:
+            return
+        if time.perf_counter() - getattr(self, "_rec_t0", 0.0) < TAP_HOLD_S and self._tap_on():
+            self._enter_tap()   # let go at once (a key that isn't a modifier, F8...): a tap, keep recording
+            return
+        self._send_recording()
+
+    def _send_recording(self):
+        """Stop the recording and run it as a voice turn (key let go, a second tap, or quiet after a tap)."""
         if not (self.recorder and self.recorder._stream):
             return
         released = time.perf_counter()
@@ -660,7 +746,18 @@ class App(UiHost):
         pending.end_listening()
         self.fx.send(op="ptt", down=False)
         self.emit("ptt", down=False)
+        self._first_sound()
         threading.Thread(target=self._from_audio, args=(audio, released), daemon=True).start()
+
+    def _first_sound(self):
+        """The user just stopped talking: a short cached "mm" / "okay" in her voice if the answer is slow
+        (merope/filler.py)."""
+        f = getattr(self, "filler", None)
+        if f is not None:
+            try:
+                f.arm()
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
 
     def show_next_pills(self, items, shot=None):
         """Voice turns: the follow-up suggestions as a row of clickable pills under the notch (overlay buttons,
@@ -674,8 +771,18 @@ class App(UiHost):
         """Draw a mark through the retention rules (merope/retention.py: walkthrough clear, beat and crowding caps)."""
         r = getattr(self, "retention", None)
         (r.draw if r is not None else self.fx.draw)(m)
+        for fn in self.__dict__.get("_mark_hooks", ()):
+            try:
+                fn(m)
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
 
     def cancel(self):
+        if getattr(self, "_tap", None) is not None:   # Esc during a tapped recording: drop it
+            self._finish_tap("cancel", send=False)
+        f = getattr(self, "filler", None)
+        if f is not None:
+            f.disarm()
         self.turn_id += 1
         pending.clear()   # superseded or stopped by the user: nothing is waiting for an answer
         self.speaker.interrupt()
@@ -696,6 +803,7 @@ class App(UiHost):
         if self._answer_ask(text, "voice"):
             return
         self.cancel()   # like pressing push-to-talk: stop speech, clear the drawing
+        self._first_sound()
         threading.Thread(target=self._from_audio, args=(None, started or time.perf_counter()),
                          kwargs={"text": text, "stt_s": stt_s}, daemon=True).start()
 
@@ -1307,11 +1415,12 @@ def main():
         threading.Thread(target=go, daemon=True).start()
     else:
         ptt = app.hotkey('push_to_talk')
-        if sys.platform == "darwin":   # the system prompts for Accessibility / Screen Recording / Input Monitoring
+        from . import jit_perms   # permissions are asked when a feature first needs them (merope/jit_perms.py)
+        jit_perms.install(app)
+        if sys.platform == "darwin":   # only Input Monitoring now (the talk key); the rest when first needed
             try:
-                from . import plat
                 from .hotkeys import display_name
-                print(f"[mac] permissions: {plat.get().request_permissions()}", flush=True)
+                print(f"[mac] permissions: {jit_perms.startup_check(app)}", flush=True)
                 ptt = display_name(ptt, app.cfg)
             except Exception as e:  # noqa: BLE001
                 print(f"[mac] permissions check failed: {e}", flush=True)

@@ -364,7 +364,7 @@ def rhyme_info(text: str, prior=()) -> dict:
     cur = _phrases(text)
     ph = before + cur
     first_cur = len(before)
-    info = {"lines": len(ph), "rhymes": 0, "repeats": 0, "metre": False, "couplet": False}
+    info = {"lines": len(ph), "rhymes": 0, "repeats": 0, "metre": False, "couplet": False, "across": False}
     if len(ph) >= 2 and cur:
         ends = [_norm_word(p[-1]) for p in ph]
         keys = [rhyme_key(e) if len(p) >= 2 else "" for e, p in zip(ends, ph)]
@@ -382,6 +382,8 @@ def rhyme_info(text: str, prior=()) -> dict:
                     si, sj = (sum(syllables(w) for w in ph[k]) for k in (i, j))
                     if si >= 4 and sj >= 4 and abs(si - sj) <= 2:
                         info["couplet"] = True
+                    if i < first_cur and si >= 3 and sj >= 3:
+                        info["across"] = True   # the new segment picks up the last one's rhyme: the next line of a verse
         norm = [" ".join(_norm_word(w) for w in p) for p in ph]
         info["repeats"] = sum(1 for i, a in enumerate(norm) if i >= first_cur and len(a.split()) >= 2
                               and a in norm[:i])
@@ -503,7 +505,7 @@ class WakeStore:
             if text:
                 lst.append({"text": text, "at": round(time.time())})
                 del lst[:-self.KEEP]
-            step = 0.04 if kind == "negative" else -0.03
+            step = 0.06 if kind == "negative" else -0.03   # 3 "not for you"s lift a borderline line out of reach
             self.data["offset"] = round(max(-0.12, min(0.2, self.offset + step)), 3)
         self.save()
 
@@ -659,7 +661,7 @@ class Judge:
                 z -= 1.5
                 reasons.append("just a filler")
             ri = rhyme_info(text, prior)
-            if ri["rhymes"] >= 2 or (ri["rhymes"] >= 1 and (ri["metre"] or ri["couplet"])):
+            if ri["rhymes"] >= 2 or (ri["rhymes"] >= 1 and (ri["metre"] or ri["couplet"] or ri["across"])):
                 z -= 2.8
                 reasons.append("rhymes like a verse")
             elif ri["rhymes"] == 1 and ri["lines"] >= 2:

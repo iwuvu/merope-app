@@ -28,18 +28,18 @@ a hand with anything?" (`proactive.checkin_minutes`, 0 = off).
 ## Morning task ideas
 
 After the greeting, 2-4 background job ideas from your memories and recent chats: under the notch with **Do it**,
-on the island's Home tab and in Jobs › Ideas for today. Settings › Agents › Suggest agent tasks.
+on the island's Home tab and in Jobs › Ideas for today. Settings › Helpers & routines › Agents › Suggest agent tasks.
 
 ## Chatter and asides
 
-Atlas and I sometimes start a short conversation (Settings › Companions › Let them start a conversation; how
+Atlas and I sometimes start a short conversation (Settings › Voice & listening › Companions › Let them start a conversation; how
 often: rarely, sometimes, often), only 08:30-22:00, when you were active in the last 10 minutes but aren't typing,
 and not within 5 minutes of a turn. During answers the other one may add a short aside (Banter: Off, Low, Normal),
 never when you're serious, stressed or tired.
 
 ## Quiet mode
 
-Where: Settings › Companions › Speaking up on their own › Quiet time [settings/companions]
+Where: Settings › Voice & listening › Companions › Speaking up on their own › Quiet time [settings/companions]
 
 - Say "shut up for an hour", "be quiet until tomorrow", "quiet for 30 minutes", or press **Quiet for 1 hour**.
 - While quiet: no chatter, asides or morning ideas. Answers still come when you ask; meeting reminders still come.
@@ -57,5 +57,5 @@ Job updates are spoken under the same rules (cards on the notch always show).
 
 ## Pause listening
 
-Different from quiet mode: Pause listening makes me ignore the talk key. Tray › Pause listening, Settings ›
+Different from quiet mode: Pause listening makes me ignore the talk key. Settings ›
 General › Pause listening, or the island's model pill (shows "Paused"; click to resume).

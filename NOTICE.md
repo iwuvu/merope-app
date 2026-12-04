@@ -14,6 +14,12 @@ Merope adapts ideas and small pieces of code from these open-source projects (MI
 
 Also from Suparagent (Apache-2.0): `merope/permits.py` is modified from `backend/app/computers/grants.py`
 (one-use permits over a canonical key of the tool and its exact arguments).
+`merope/routine_schedule.py` is modified from `backend/app/services/routine_schedule.py` (weekday and cron schedules
+in a time zone, next run, missed runs, plain-language summary; its own cron reader replaces APScheduler).
+
+- **OpenHands** software-agent-sdk (github.com/OpenHands/software-agent-sdk), MIT, Copyright (c) 2026 OpenHands
+  contributors. `merope/stuck.py` is adapted from `openhands/sdk/conversation/stuck_detector.py` (the drive's stuck
+  detector). Licence text: `merope/third_party/openhands/LICENSE`.
 
 MIT License text (applies to the MIT portions above):
 

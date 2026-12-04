@@ -64,9 +64,15 @@ class MacSingleKeys(unittest.TestCase):
         kb.changed = mock.MagicMock()
         return kb
 
-    def test_combo_rejected_on_mac(self):
+    def test_combo_allowed_on_mac(self):
+        # v1.6.1: normal shortcuts may be modifier + key on a Mac (Option+Space opens the Ask bar);
+        # push-to-talk keeps its own single key (mac_ptt_key), which is what the v1.5.1 rule was about.
         with mock.patch.object(sys, "platform", "darwin"):
-            self.assertIn("single key", self.kb().assign("stop", "cmd+shift+a"))
+            self.assertEqual("", self.kb().assign("stop", "cmd+shift+a"))
+
+    def test_combo_with_unknown_key_rejected_on_mac(self):
+        with mock.patch.object(sys, "platform", "darwin"):
+            self.assertTrue(self.kb().assign("stop", "cmd+nosuchkey"))   # refused with a reason
 
     def test_unwatchable_key_rejected_on_mac(self):
         with mock.patch.object(sys, "platform", "darwin"):

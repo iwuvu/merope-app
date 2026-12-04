@@ -43,10 +43,10 @@ than me, speed 0.92) and his colour is ember #E8AE92.
 - You can talk to him by name: "Atlas, ...", "talk to Atlas", "let me talk to Merope", "both of you".
 - Both of us hear the whole conversation. The one who isn't answering may add a short aside now and then.
 - Atlas is also the agent who runs code and file jobs in the background, so his name and voice come from
-  Settings › Agents (renaming the code agent renames him too).
+  Settings › Helpers & routines › Agents (renaming the code agent renames him too).
 
 Where: Chat › Merope | Atlas | Both switcher [chat]
-Where: Settings › Companions › Who you talk to [settings/companions]
+Where: Settings › Voice & listening › Companions › Who you talk to [settings/companions]
 
 ## The Pleiades agents
 
@@ -66,7 +66,7 @@ in its own voice:
 
 You can rename an agent, change its voice, preview it or reset it.
 
-Where: Settings › Agents › Your agents [settings/agents]
+Where: Settings › Helpers & routines › Agents › Your agents [settings/agents]
 
 ## Where I came from
 
@@ -85,7 +85,7 @@ I run locally on your PC: the window, the overlay, speech recognition (Whisper, 
 can) and my voice (Kokoro, or the Windows voice). Only your question, the screenshot and any page text go to the
 model you picked.
 
-Models (Settings › Models):
+Models (Settings › General › Models):
 - **Claude subscription (Claude Code)**: the default. Model **Sonnet**, effort low. Uses your Claude Pro/Max plan
   through the official `claude` CLI, so it costs nothing extra (it counts toward your plan's limits).
 - Local (Ollama): free, `qwen3-vl:8b-instruct`, good at pointing, weak at tools. Start Ollama first.
@@ -95,7 +95,7 @@ Models (Settings › Models):
 Switch by voice ("switch to Haiku", "use Opus", "use the local model"), ask "which model are you using?", or use
 the model pill on the island.
 
-Where: Settings › Models › Provider [settings/models]
+Where: Settings › General › Models › Provider [settings/models]
 
 ## What I can do, in short
 

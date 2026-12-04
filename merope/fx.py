@@ -18,6 +18,8 @@ on stdout. `python -m merope.fx --assets` only writes merope/assets/ (icon PNGs 
     {"op":"earcon","name":"agent-done"}                    short synthesized chime
     {"op":"ptt","down":true}                               push-to-talk held: left-drag draws a highlighter trail
     {"op":"hop"}                                           make the star hop
+    {"op":"tray_recent","items":[{"kind":"chat","id":"s1","title":"...","unread":true,"working":false}],
+     "ask_key":"Ctrl+Alt+Space"}                          the tray menu's recent chats and jobs (5 at most)
     {"op":"caption","text":"...","dur":2.4}                 audio length of the line being spoken (captions)
     {"op":"config","color":"#9DB8FF","clear_after_s":12,"pen_sounds":true,"earcons":true,"volume":1.0,
      "captions":true,"cursor_updates":true,"hide_cursor":false,"shake_detach":true,"highlight":true,
@@ -27,9 +29,10 @@ on stdout. `python -m merope.fx --assets` only writes merope/assets/ (icon PNGs 
                                                            arrow while she acts (merope/fx_cursor.py)
     {"op":"draw","mark":{"type":"figure","preset":"atom"}}  3D figure (merope/fx3d.py); see PLUGINS.md
 
-Events: notch_click {rect: {x,y,w,h} physical px of the island}, card_click {index}, target_clicked,
+Events: notch_click {rect: {x,y,w,h} physical px of the island}, card_click {index}, target_clicked {label, step, wait, x, y}
+(a click on a click ring; wait: the ring was a walkthrough step that waits for it, merope/guided.py),
 job_click {id}, sister_reply {id, text}, sister_answer {id, text}, button {action, value}, cleared (Clear pill), highlight_pending, highlight {strokes, bbox} (physical screen px),
-tray_open {page?}, tray_tour, tray_pause {paused}, tray_quit, card_closed {id} (a card's red dot),
+tray_open {page?}, tray_item {page, args} (a recent chat/job), tray_ask (Ask Merope…), tray_tour, tray_pause {paused}, tray_quit, card_closed {id} (a card's red dot),
 figure_pick {part, figure, x, y} (the user clicked a labelled part of a 3D figure; main.py starts a short turn).
 
 Marks persist: no timeout (clear_after_s is ignored); they go when the user clears them (Clear pill, Esc, a card's
@@ -152,8 +155,8 @@ GLOW_STATE = {
 # job states (ArcColors: Working #1ACB4B, Coral #D9543D, Blue #2F7CF6; gold and grey are Merope's)
 JOB_COLOR = {"Queued": "#2F7CF6", "Working": "#1ACB4B", "NeedsYou": brand.GOLD, "Done": "#1ACB4B",
              "Failed": "#D9543D", "Stopped": "#8A8FA8"}
-JOB_LABEL = {"Queued": "Queued", "Working": "Working", "NeedsYou": "Needs you", "Done": "Done",
-             "Failed": "Failed", "Stopped": "Stopped"}
+JOB_LABEL = {"Queued": "Up next", "Working": "On it", "NeedsYou": "Waiting for you", "Done": "Done",   # human words
+             "Failed": "Didn't finish", "Stopped": "Stopped"}
 PHRASES = ["Right here", "This one", "Over here", "Click this", "Here it is", "Found it"]
 
 
@@ -244,6 +247,7 @@ def left_button_down():
     return bool(user32.GetAsyncKeyState(0x01) & 0x8000)
 
 
+WAIT_NEAR = 16.0   # extra DIP round a walkthrough ring that waits for the user's click ("on or near" the control)
 CAPTURE = {"on": True}  # config "capturable" (Settings > General > Show in screen recordings)
 STYLE = {"hand": False,   # config "hand_font": text and note marks in Ink Free instead of Segoe UI Variable
          "ink": "clean"}   # config overlay.ink_style: "clean" (one pen colour, a crisp line with a faint shadow, a
@@ -1034,6 +1038,7 @@ class ClickRing(Mark):
         self.done_at = None
         self.burst = False
         self.font = ui_font(12, QFont.DemiBold)
+        self.wait, self.step, self.name = False, 0, ""   # a walkthrough step waiting for this click (guided.py)
 
     def progress(self, now, ease=None):
         return 1.0
@@ -2538,6 +2543,9 @@ class Canvas(QWidget):
                 color = self._pick(m, rect, (cx, cy))
                 self.fx.buddy.fly_to(self.to_global((cx, cy)), label=None, color=color.name())
                 mk = ClickRing(rect, is_ctrl, start, color, label, self.dust)
+                mk.wait = bool(m.get("wait"))
+                mk.step = int(m.get("step") or m.get("n") or 0)
+                mk.name = str(m.get("label") or m.get("find") or "")[:60]
                 mk.global_rect = (self.to_global((rect.left(), rect.top())), self.to_global((rect.right(), rect.bottom())))
         except (KeyError, TypeError, ValueError) as e:
             print(f"[fx] bad mark {m}: {e}", file=sys.stderr, flush=True)
@@ -2688,12 +2696,14 @@ class Canvas(QWidget):
                 if isinstance(m, ClickRing) and m.done_at is None and m.erase_at is None and now >= m.start:
                     (l, t), (r, b) = m.global_rect
                     l, r, t, b = l + m.off[0].x, r + m.off[0].x, t + m.off[1].x, b + m.off[1].x
-                    if l - K["ring_hit"] <= cx <= r + K["ring_hit"] and t - K["ring_hit"] <= cy <= b + K["ring_hit"]:
+                    hit = K["ring_hit"] + (WAIT_NEAR if m.wait else 0)   # a waiting step takes a click near it
+                    if l - hit <= cx <= r + hit and t - hit <= cy <= b + hit:
                         m.done_at = now
                         c = m.rect.center() + QPointF(m.off[0].x, m.off[1].x)
                         self.dust.burst(c.x(), c.y(), n=36, speed=170, palette="gold",
                                         ring=min(m.rect.width(), m.rect.height()) / 2)
-                        emit({"event": "target_clicked"})
+                        emit({"event": "target_clicked", "label": m.name, "step": m.step, "wait": m.wait,
+                              "x": int(cx), "y": int(cy)})
         self._was_down = down
         self.marks = [m for m in self.marks if not m.gone(now)]
         for m in self.marks:
@@ -4279,16 +4289,40 @@ QMenu::separator {{ height: 1px; background: {brand.INDIGO_2}; margin: 5px 8px; 
 """
 
 
+RECENT_MAX = 5    # tray: recent chats and jobs (Grok Bot shows 5)
+
+
+def recent_text(item: dict) -> str:
+    """A tray row: "● Title" when it has news for you, "Title · working…" while a helper works on it."""
+    title = " ".join(str(item.get("title") or "Conversation").split())
+    if len(title) > 42:
+        title = title[:41].rstrip() + "…"
+    if item.get("working"):
+        title += "  ·  working…"
+    return ("●  " if item.get("unread") else "     ") + title
+
+
 class Tray(QObject):
+    """The tray menu, Grok Bot short: Ask Merope… (the floating ask bar), up to 5 recent chats and jobs (op
+    "tray_recent"), Open, Settings…, Quit. Everything else lives in the app (Pause listening and the tour in
+    Settings › General, Listen for names in Settings › Calling, Help in the window); their actions stay as objects
+    so the "paused" / "wake" ops still keep their state."""
     def __init__(self):
         super().__init__()
         self.paused = False
+        self.unread = 0
         self.icon = QSystemTrayIcon(star_icon())
         self.icon.setToolTip("Merope")
         self.menu = QMenu()
         self.menu.setStyleSheet(MENU_STYLE)
+        self.a_ask = QAction("Ask Merope…", self.menu)
+        self.a_ask.triggered.connect(lambda: emit({"event": "tray_ask"}))
+        self.recent_head = QAction("Recent", self.menu)
+        self.recent_head.setEnabled(False)
+        self.recent_head.setVisible(False)
+        self.recent: list[QAction] = []
         self.a_open = QAction("Open Merope", self.menu)
-        self.a_settings = QAction("Settings", self.menu)
+        self.a_settings = QAction("Settings…", self.menu)
         self.a_help = QAction("Help", self.menu)
         self.a_tour = QAction("Replay the tour", self.menu)
         self.a_pause = QAction("Pause listening", self.menu)
@@ -4303,13 +4337,13 @@ class Tray(QObject):
         self.a_tour.triggered.connect(lambda: emit({"event": "tray_tour"}))
         self.a_pause.triggered.connect(self._pause)
         self.a_quit.triggered.connect(lambda: emit({"event": "tray_quit"}))
+        self.menu.addAction(self.a_ask)
+        self.recent_sep = self.menu.addSeparator()
+        self.recent_sep.setVisible(False)
+        self.menu.addAction(self.recent_head)
+        self.recent_end = self.menu.addSeparator()
         self.menu.addAction(self.a_open)
         self.menu.addAction(self.a_settings)
-        self.menu.addAction(self.a_help)
-        self.menu.addAction(self.a_tour)
-        self.menu.addSeparator()
-        self.menu.addAction(self.a_pause)
-        self.menu.addAction(self.a_wake)
         self.menu.addSeparator()
         self.menu.addAction(self.a_quit)
         self.icon.setContextMenu(self.menu)
@@ -4328,7 +4362,34 @@ class Tray(QObject):
     def set_paused(self, paused):
         self.paused = bool(paused)
         self.a_pause.setText("Resume listening" if self.paused else "Pause listening")
-        self.icon.setToolTip("Merope (paused)" if self.paused else "Merope")
+        self._tooltip()
+
+    def _tooltip(self):
+        tip = "Merope (paused)" if self.paused else "Merope"
+        self.icon.setToolTip(f"{tip} ({self.unread})" if self.unread else tip)
+
+    def set_recent(self, items, ask_key: str = ""):
+        """op "tray_recent": items [{kind: "chat"|"job", id, title, unread, working}] newest first; ask_key labels
+        Ask Merope… with its shortcut. Clicking a row emits tray_item {page, args}: the window opens on it."""
+        self.a_ask.setText("Ask Merope…" + (f"	{ask_key}" if ask_key else ""))
+        for a in self.recent:
+            self.menu.removeAction(a)
+            a.deleteLater()
+        self.recent = []
+        items = [i for i in (items or []) if isinstance(i, dict) and i.get("id")][:RECENT_MAX]
+        for it in items:
+            a = QAction(recent_text(it), self.menu)
+            if it.get("kind") == "job":
+                ev = {"event": "tray_item", "page": "jobs", "args": {"select": str(it["id"])}}
+            else:
+                ev = {"event": "tray_item", "page": "chat", "args": {"session": str(it["id"])}}
+            a.triggered.connect(lambda _=False, ev=ev: emit(ev))
+            self.menu.insertAction(self.recent_end, a)
+            self.recent.append(a)
+        self.recent_head.setVisible(bool(items))
+        self.recent_sep.setVisible(bool(items))
+        self.unread = sum(1 for i in items if i.get("unread"))
+        self._tooltip()
 
 
 # ---------------------------------------------------------------------------------------------- process
@@ -4657,6 +4718,8 @@ class Fx(QObject):
         elif op == "cursor_say":  # a short step label beside the cursor (the sender throttles it)
             if self.cursor_updates:
                 self.buddy.note(str(cmd.get("text") or "")[:40], seconds=1.6)
+        elif op == "tray_recent" and self.tray:
+            self.tray.set_recent(cmd.get("items") or [], str(cmd.get("ask_key") or ""))
         elif op == "paused" and self.tray:
             self.tray.set_paused(bool(cmd.get("paused")))
         elif op == "config":

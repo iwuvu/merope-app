@@ -110,6 +110,7 @@ Page {
 
         Group {
             title: "Personality"
+            advanced: true
             SettingRow {
                 icon: "bolt"
                 title: "Banter"
@@ -157,6 +158,7 @@ Page {
                 enabled: page.cb ? page.cb.chatter : true
                 icon: "clock"
                 title: "How often"
+                subtitle: "How long they wait between starting a chat on their own"
                 MenuPicker {
                     anchors.verticalCenter: parent.verticalCenter
                     implicitWidth: 230

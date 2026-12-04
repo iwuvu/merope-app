@@ -98,9 +98,15 @@ def _button_event(kind: str, button: str):  # pragma: no cover - macOS only
 
 
 def send(inputs) -> int:
-    """Post the inputs; returns how many were posted (0 when Quartz/permissions are missing)."""
+    """Post the inputs; returns how many were posted (0 when Quartz/permissions are missing). The first time
+    Accessibility is missing, Merope asks for it with its reason (merope/jit_perms.py)."""
     n = 0
     p = _p()
+    try:
+        from . import jit_perms
+        jit_perms.need("accessibility", platform=p)
+    except Exception:  # noqa: BLE001
+        pass
     for ev in inputs:
         try:
             kind = ev[0]

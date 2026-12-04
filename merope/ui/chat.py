@@ -66,7 +66,12 @@ _MARK_KEYS = ("x", "y", "r", "w", "h", "x1", "y1", "x2", "y2")
 
 def tool_label(name: str) -> tuple[str, str]:
     name = str(name or "")
-    return TOOL_LABELS.get(name) or (f"Used {name.replace('_', ' ')}", "bolt")
+    if name in TOOL_LABELS:
+        return TOOL_LABELS[name]
+    if name.startswith("mcp__"):   # an app's tool: name the app, not the tool (merope/step_words.py)
+        from ..step_words import app_name
+        return f"Used {app_name(name.split('__')[1] if name.count('__') >= 2 else name[5:])}", "bolt"
+    return f"Used {name.replace('_', ' ')}", "bolt"
 
 
 def _now() -> float:
@@ -592,6 +597,7 @@ class ChatBackend(QObject):
     currentSessionChanged = Signal()
     busyChanged = Signal()
     companionsChanged = Signal()
+    talkingChanged = Signal()
 
     MSG_ROLES = ["id", "role", "text", "source", "turn", "activities", "streaming", "marks", "stats", "error",
                  "cancelled", "tone", "time", "next", "showNext", "drawing", "imageUrl", "who", "name", "color",
@@ -612,7 +618,19 @@ class ChatBackend(QObject):
         self.comp = ensure(app)
         self.comp.listeners.append(self._companions_changed)
         self._quiet_timer = None
+        self._talking = False
+        on = getattr(app, "on", None)
+        if on is not None:   # the composer's mic button shows a recording in progress (push-to-talk or a tap)
+            try:
+                on("ptt", self._on_ptt, ui=True)
+            except Exception:  # noqa: BLE001
+                pass
         self.refresh()
+
+    def _on_ptt(self, down=False, **_):
+        if bool(down) != self._talking:
+            self._talking = bool(down)
+            self.talkingChanged.emit()
 
     def _companions_changed(self):
         self.app.ui(self._emit_companions)
@@ -743,6 +761,7 @@ class ChatBackend(QObject):
     messages = Property(QObject, _get_messages, constant=True)
     sessions = Property(QObject, _get_sessions, constant=True)
     busy = Property(bool, _get_busy, notify=busyChanged)
+    talking = Property(bool, lambda self: self._talking, notify=talkingChanged)
     currentSession = Property(str, _get_current, notify=currentSessionChanged)
     companions = Property("QVariantList", _get_companions, notify=companionsChanged)
     activeCompanion = Property(str, _get_active, notify=companionsChanged)
@@ -792,6 +811,13 @@ class ChatBackend(QObject):
     @Slot()
     def stop(self):
         threading.Thread(target=self.app.cancel, daemon=True).start()
+
+    @Slot()
+    def talk(self):
+        """The composer's mic button (text box empty): tap to talk, the same as tapping the talk key."""
+        fn = getattr(self.app, "toggle_talk", None)
+        if fn is not None:
+            threading.Thread(target=fn, daemon=True, name="tap-talk").start()
 
     @Slot()
     def newChat(self):

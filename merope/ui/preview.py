@@ -3,6 +3,7 @@
     python -m merope.ui.preview --page chat --shot out.png [--size 1100x720]
     python -m merope.ui.preview --page settings/general --shot out.png
     python -m merope.ui.preview --page consent --shot consent.png
+    python -m merope.ui.preview --page quickask --shot ask.png              # the Ask Merope bar
     python -m merope.ui.preview --all data/ui-shots/foundation          # every page, settings sub-page, consent
     python -m merope.ui.preview --list
     python -m merope.ui.preview --page onboarding/mic --shot mic.png         # one welcome-tour step (fake events)
@@ -217,7 +218,7 @@ def make_app(cfg=None, gallery=True):
 
 
 def page_ids(app) -> list[str]:
-    return app.pages.ids("main") + [f"settings/{s}" for s in app.pages.ids("settings")] + ["consent"]
+    return app.pages.ids("main") + [f"settings/{s}" for s in app.pages.ids("settings")] + ["consent", "quickask"]
 
 
 def _pump(qt, ms):
@@ -239,6 +240,12 @@ def render(app, shell, page: str, out: Path, size=(1100, 720), settle_ms=700):
                                 "allowLabel": "Run it", "canAlways": True})
             app.consents._push({"id": "preview2", "title": "Write a file", "detail": "notes.txt",
                                 "allowLabel": "Allow", "canAlways": True})
+    elif page == "quickask":   # the Ask Merope bar (ui/quickask.py), with a question typed in
+        win = shell.quick_window
+        from PySide6.QtCore import QObject
+        f = win.findChild(QObject, "quickAskField")
+        if f is not None:
+            f.setProperty("text", "What's on my calendar this afternoon?")
     else:
         win = shell.main
         win.setWidth(size[0])

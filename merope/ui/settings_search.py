@@ -282,7 +282,7 @@ def prepare(entry: dict) -> dict:
     e["_title"] = normalize(e["title"])
     e["_keywords"] = " | ".join(normalize(k) for k in e["keywords"])
     e["_words"] = {"title": words(e["title"]), "subtitle": words(e["subtitle"]), "section": words(e["section"]),
-                   "pageTitle": words(e.get("pageTitle", "")),
+                   "pageTitle": words(e.get("pageTitle", "") + " " + str(e.get("group") or "")),
                    "keywords": [w for k in e["keywords"] for w in words(k)]}
     return e
 
@@ -340,7 +340,8 @@ def schema_entries(schema) -> list[dict]:
 
 
 class SearchIndex:
-    """Entries per settings page. pages: [{id, title, subtitle, icon, schema}] in sidebar order."""
+    """Entries per settings page. pages: [{id, title, subtitle, icon, schema, group?}] in sidebar order; group is
+    the title of the Settings section the page sits in ("Voice & listening"), searched with the page title."""
 
     def __init__(self):
         self._registered: dict[str, list[dict]] = {}
@@ -358,7 +359,7 @@ class SearchIndex:
         out = []
         for p in pages:
             pid, ptitle = p.get("id", ""), p.get("title", "")
-            base = {"page": pid, "pageTitle": ptitle, "icon": p.get("icon", "")}
+            base = {"page": pid, "pageTitle": ptitle, "icon": p.get("icon", ""), "group": p.get("group", "")}
             out.append(prepare({**base, "kind": "page", "title": ptitle, "subtitle": p.get("subtitle", ""),
                                 "anchor": "", "pageTitle": ""}))
             raw = list(self._registered.get(pid, []))
@@ -403,7 +404,15 @@ class SettingsSearch(QObject):
 
     def entries(self) -> list[dict]:
         if self._entries is None:
-            self._entries = self.index.build(self.registry._get_settings())
+            pages = self.registry._get_settings()
+            try:
+                from .bridge import settings_sections
+                group = {pid: s["title"] for s in settings_sections(pages) for pid in s["pages"]}
+            except Exception:  # noqa: BLE001
+                group = {}
+            for p in pages:
+                p["group"] = group.get(p["id"], "")
+            self._entries = self.index.build(pages)
         return self._entries
 
     def _shortcut_entries(self):

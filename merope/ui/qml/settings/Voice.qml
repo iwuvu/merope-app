@@ -134,6 +134,7 @@ Page {
             SettingRow {
                 icon: "volume"
                 title: "Voice volume"
+                subtitle: "How loud Merope speaks, apart from your system volume"
                 GelSlider {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 220
@@ -156,6 +157,27 @@ Page {
                 subtitle: "Start talking while Merope speaks and she stops to listen. Off by itself with a Bluetooth headset's mic"
                 checked: (Config.revision, Config.get("voice.barge_in", true)) === true
                 onToggled: (on) => Config.set("voice.barge_in", on)
+            }
+            ToggleRow {
+                icon: "chat"
+                title: "A quick \"mm\" while she thinks"
+                subtitle: "When an answer takes a moment, she says \"okay\" or \"hmm, let me see\" in her own voice first"
+                checked: (Config.revision, Config.get("voice.first_sound", true)) === true
+                onToggled: (on) => Config.set("voice.first_sound", on)
+            }
+            ToggleRow {
+                icon: "mic"
+                title: "Little \"mhm\"s while I talk"
+                subtitle: "In your long pauses (open mic, or a long hold of the key) she quietly says \"mhm\", at most every 8 seconds. Best with headphones"
+                checked: (Config.revision, Config.get("voice.backchannels", false)) === true
+                onToggled: (on) => Config.set("voice.backchannels", on)
+            }
+            ToggleRow {
+                icon: "keyboard"
+                title: "Tap to talk"
+                subtitle: "Tap the talk key once to start and again to send; she also sends when you stop talking. Holding still works"
+                checked: (Config.revision, Config.get("voice.tap_to_talk", true)) === true
+                onToggled: (on) => Config.set("voice.tap_to_talk", on)
             }
             SettingRow {
                 icon: "settings"
@@ -304,6 +326,7 @@ Page {
 
         Group {
             title: "Sounds"
+            advanced: true
             ToggleRow {
                 icon: "edit"
                 title: "Drawing sounds"
@@ -335,6 +358,7 @@ Page {
 
         Group {
             title: "Output"
+            advanced: true
             SettingRow {
                 icon: "volume"
                 title: "Speaker"

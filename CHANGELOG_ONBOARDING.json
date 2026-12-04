@@ -2,6 +2,25 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "1.6.1",
+      "date": "2026-12-04",
+      "summary": "Simpler settings and tray, an Ask Merope bar (Ctrl+Alt+Space), tap to talk, smarter routines with a morning brief, and safer screen control.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Open the Ask bar",
+          "prompt": "How do I open the Ask Merope bar?",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Make a weekday routine",
+          "prompt": "Every weekday at 8, tell me what needs me today.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
       "version": "1.6.0",
       "date": "2026-12-04",
       "summary": "Say 'watch me' and show Merope a task once; sisters ask before risky steps (also on Telegram), results come back as short asides, and you can talk over her.",

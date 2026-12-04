@@ -14,7 +14,7 @@ Settings, Help (plugins may add more). The same pages show inside the island's t
 - The window is hidden from screenshots and screen recordings unless "Show in screen recordings" is on.
 - Its size and place are remembered in data/ui.json.
 
-Where: Settings › Island & window › Clicking the notch or the tray star opens [settings/appearance]
+Where: Settings › Look & cursor › Island & window › Clicking the notch or the tray star opens [settings/appearance]
 Where: Settings › General › Display [settings/general]
 
 ## Sidebar
@@ -73,9 +73,9 @@ Learned / Agents, search, add ("Remember"), and per memory Edit, Copy, Forget.
 
 Where: Settings [settings/general]
 
-A list of sub-pages on the left, the selected page on the right. Order: General, Island & window, Models, Voice,
-Companions, Microphone, Dictation, Shortcuts, Cursor, Agents, Routines, Integrations, HeyClicky updates (Calling
-when it lands), Privacy & permissions, About. Every row is described in settings, settings-sound-and-keys and
+Eight sections on the left (General, Voice & listening, Look & cursor, Helpers & routines, Connections, Privacy &
+approvals, Shortcuts, About), the selected page on the right; a section with several pages shows them as tabs on
+top. Rarely used groups fold under "More options". Every row is described in settings, settings-sound-and-keys and
 settings-jobs-and-privacy.
 
 ## Help page

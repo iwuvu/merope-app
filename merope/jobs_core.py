@@ -471,20 +471,10 @@ def _first_line(text: str) -> str:
 
 
 def describe_tool(name: str, inp: dict) -> str:
-    if name in ("Bash", "PowerShell") and str(inp.get("description") or "").strip():
-        return str(inp["description"]).strip()[:90]   # Claude Code's own one-line summary of the command
-    if name.startswith("mcp__"):
-        parts = name.split("__")
-        return f"Using {parts[1]}: {parts[-1].replace('_', ' ')}"
-    hint = inp.get("query") or inp.get("url") or inp.get("file_path") or inp.get("pattern") or inp.get("command") \
-        or inp.get("description") or ""
-    hint = str(hint).replace("\\", "/")
-    if len(hint) > 70:
-        hint = "…" + hint[-69:] if "/" in hint else hint[:69] + "…"
-    verbs = {"WebSearch": "Searching", "WebFetch": "Reading", "Read": "Reading", "Write": "Writing",
-             "Edit": "Editing", "Glob": "Looking for", "Grep": "Searching files for", "Bash": "Running",
-             "PowerShell": "Running", "TodoWrite": "Planning", "Task": "Delegating"}
-    return f"{verbs.get(name, name)} {hint}".strip()
+    """A helper's tool call -> the step label the dock, island and Jobs show: human words, never a raw tool name
+    (merope/step_words.py: "Reading notes.md", "Looking around", "Clicking around", "Waiting for you")."""
+    from .step_words import tool_step
+    return tool_step(name, inp)
 
 
 # ----------------------------------------------------------------------------------------------- final reply
@@ -563,11 +553,19 @@ def valid_at(at) -> bool:
 
 
 def normalize_routine(r: dict) -> dict:
-    """Validate a routine request (tool args or a ROUTINE block). Raises ValueError."""
+    """Validate a routine request (tool args or a ROUTINE block). Raises ValueError.
+    When: every_minutes, at (daily), days + at ("weekdays at 8"), cron, a one-shot (in_minutes / on), a plain-words
+    "when" ("Mon/Wed 18:00"), or a watch (merope/watch.py: runs only when the watched thing changes). tz: an IANA
+    zone for at / days / cron (default: this computer's clock)."""
+    from . import routine_schedule as rs
     title = str(r.get("title") or "").strip()[:80]
     task = str(r.get("task") or "").strip()
     if not task:
         raise ValueError("a routine needs a task")
+    r = dict(r)
+    if str(r.get("when") or "").strip() and not any(r.get(k) not in (None, "", []) for k in
+                                                     ("every_minutes", "at", "days", "cron", "in_minutes", "on")):
+        r.update(rs.parse_when(r["when"]))
     every, at = r.get("every_minutes"), r.get("at")
     out = {"id": "r-" + uuid.uuid4().hex[:8], "title": title or task[:40], "task": task, "enabled": True,
            "failures": 0, "approved": False, "created": time.time(), "last_run": None}
@@ -575,17 +573,38 @@ def normalize_routine(r: dict) -> dict:
         out["agent"] = str(r["agent"])[:24]
     if str(r.get("mode") or "").lower() in ("auto", "ask", "full"):
         out["mode"] = str(r["mode"]).lower()      # the routine's own permission mode (the stricter one wins)
+    if r.get("tz") not in (None, "", "local"):
+        rs.zone(r["tz"])                          # InvalidSchedule (a ValueError) for an unknown zone
+        out["tz"] = str(r["tz"]).strip()
+    if r.get("watch"):
+        from . import watch
+        out["watch"] = watch.normalize(r["watch"])
+        return out
     once = once_time(r)
     if once is not None:              # a one-shot: "in 30 minutes" / "on 2026-12-01 09:00"
         if once < time.time() - 60:
             raise ValueError("that time has already passed")
         out["once_at"] = once
         return out
+    if r.get("cron") not in (None, ""):
+        expr = " ".join(str(r["cron"]).split())
+        rs.parse_cron(expr)
+        out["cron"] = expr
+        return out
+    if r.get("days") not in (None, "", []) and at in (None, ""):
+        raise ValueError("give a time for those days, like 08:00")
     if at not in (None, ""):
         if not valid_at(at):
-            raise ValueError('"at" must be HH:MM (24 h)')
+            t = rs.parse_time(str(at))
+            if t is None:
+                raise ValueError('"at" must be HH:MM (24 h)')
+            at = t
         h, m = at.strip().split(":")
         out["at"] = f"{int(h):02d}:{m}"
+        if r.get("days") not in (None, "", []):
+            days = rs.parse_days(r["days"])
+            if days != rs.EVERY_DAY:
+                out["days"] = days
     elif every not in (None, ""):
         try:
             every = float(every)
@@ -595,7 +614,7 @@ def normalize_routine(r: dict) -> dict:
             raise ValueError("every_minutes must be at least 5")
         out["every_minutes"] = int(every) if every == int(every) else every
     else:
-        raise ValueError("give every_minutes or at")
+        raise ValueError("say when: every_minutes, at HH:MM, days + at, cron, or a watch")
     return out
 
 
@@ -630,14 +649,22 @@ def once_time(r: dict):
 
 
 def next_due(r: dict, now: datetime | None = None) -> datetime | None:
-    """When the routine next fires (may be in the past = due). None if disabled/unapproved/invalid."""
-    if not r.get("enabled") or not r.get("approved"):
+    """When the routine next fires (naive local time; may be in the past = due, and then it runs once however many
+    slots were missed). None if disabled/unapproved/invalid, or for a watch routine (merope/watch.py fires those)."""
+    if not r.get("enabled") or not r.get("approved") or r.get("watch"):
         return None
     now = now or datetime.now()
     if r.get("once_at"):
         return None if r.get("last_run") else datetime.fromtimestamp(float(r["once_at"]))
     last = r.get("last_run")
     base = datetime.fromtimestamp(last if last else r.get("created", now.timestamp()))
+    from . import routine_schedule as rs
+    if rs.has_calendar(r):            # weekdays / cron / a time in another zone
+        try:
+            nxt = rs.next_after(r, base)
+        except ValueError:
+            return None
+        return None if nxt is None else nxt.astimezone().replace(tzinfo=None)
     if r.get("at"):
         if not valid_at(r["at"]):
             return None
@@ -652,6 +679,28 @@ def next_due(r: dict, now: datetime | None = None) -> datetime | None:
         except (TypeError, ValueError):
             return None
     return None
+
+
+def missed_runs(r: dict, now: datetime | None = None) -> int:
+    """How many runs of a due routine were passed over (the computer slept, Merope was closed). They are not
+    replayed: the routine runs once now (Suparagent routine_service: missed runs recorded once, never one by one)."""
+    now = now or datetime.now()
+    due = next_due(r, now)
+    if due is None or due > now:
+        return 0
+    from . import routine_schedule as rs
+    if rs.has_calendar(r):
+        try:
+            return rs.latest_due(r, due, now)[1]
+        except ValueError:
+            return 0
+    if r.get("at"):
+        return max(0, int((now - due).total_seconds() // 86400))
+    try:
+        step = float(r.get("every_minutes") or 0) * 60
+    except (TypeError, ValueError):
+        return 0
+    return max(0, int((now - due).total_seconds() // step)) if step > 0 else 0
 
 
 def is_due(r: dict, now: datetime | None = None) -> bool:
@@ -676,5 +725,11 @@ def record_outcome(r: dict, ok: bool) -> bool:
 def describe_routine(r: dict) -> str:
     if r.get("once_at"):
         return "once, " + datetime.fromtimestamp(float(r["once_at"])).strftime("%a %d %b %H:%M")
+    if r.get("watch"):
+        from . import watch
+        return watch.describe(r["watch"])
+    from . import routine_schedule as rs
+    if rs.has_calendar(r) or r.get("days"):
+        return rs.summary(r)
     when = f"daily at {r['at']}" if r.get("at") else f"every {r.get('every_minutes')} min"
     return when

@@ -108,6 +108,11 @@
   "voice": {
     "barge_in": true,
     "barge_in_ms": 250,
-    "barge_in_level": 3.0
+    "barge_in_level": 3.0,
+    "first_sound": true,
+    "backchannels": false,
+    "tap_to_talk": true,
+    "tap_silence_s": 1.6,
+    "tap_max_s": 60
   }
 }

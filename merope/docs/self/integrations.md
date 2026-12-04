@@ -3,12 +3,12 @@
 Connected apps give my background jobs tools inside your apps (read your Notion pages, open Linear issues…). Each
 app is the vendor's own remote MCP server; I sign in with standard MCP OAuth myself, with no hosted backend.
 
-Where: Settings › Integrations [settings/integrations]
+Where: Settings › Connections › Integrations [settings/integrations]
 Where: Island › Integrations tab [settings/integrations]
 
 ## Connecting an app
 
-1. Open the island's Integrations tab (or the Apps pill on Home) or Settings › Integrations.
+1. Open the island's Integrations tab (or the Apps pill on Home) or Settings › Connections › Integrations.
 2. Search or scroll AVAILABLE INTEGRATIONS and click **Connect** on a tile.
 3. Your browser opens the app's sign-in page. Approve it; a night-sky "Connected — you can close this tab" page
    appears. The tile shows a spinner and the step while this runs (5 minutes at most).
@@ -40,7 +40,7 @@ hosted catalog.
 
 ## Custom connectors
 
-Where: Settings › Integrations › Add custom connector [settings/integrations]
+Where: Settings › Connections › Integrations › Add custom connector [settings/integrations]
 
 Any MCP server: a remote one by its URL (with an optional token sent as Authorization: Bearer and extra headers),
 or a command on this PC (with an optional token given as API_TOKEN and environment variables). Each has an on/off

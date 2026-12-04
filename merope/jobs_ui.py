@@ -268,18 +268,27 @@ def routine_status(mgr, r: dict, now: datetime | None = None) -> tuple[str, str]
     if not r.get("approved"):
         return "Needs your OK", "gold"
     if r.get("paused_reason"):
+        if "nobody" in str(r["paused_reason"]):
+            return "Paused: results unread", "gold"
         n = int(r.get("failures") or core.MAX_FAILURES)
         return f"Paused after {n} failed runs", "danger"
     if not r.get("enabled"):
         return "Off", "neutral"
     if int(r.get("failures") or 0) > 0:
         return "Last run failed", "danger"
+    if r.get("watch_error"):
+        return "Can't look at its source", "danger"
+    if r.get("watch"):
+        return "Watching", "accent"
     nxt = core.next_due(r, now)
     return (f"Next {when_words(nxt, now)}" if nxt else "Off"), "accent"
 
 
 def describe_when(r: dict) -> str:
-    """'Daily at 07:30', 'Every 3 hours', 'Every 7 days', 'Every 45 minutes'."""
+    """'Daily at 07:30', 'Every 3 hours', 'Every 7 days', 'Every 45 minutes', 'Weekdays at 08:00', 'When ...'."""
+    if r.get("watch") or r.get("cron") or r.get("days") or r.get("tz") or r.get("once_at"):
+        d = core.describe_routine(r)
+        return d[:1].upper() + d[1:]
     if r.get("at"):
         return f"Daily at {r['at']}"
     try:

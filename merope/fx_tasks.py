@@ -79,7 +79,7 @@ AGENT_COLORS = {
     "Asterope": "#BCC8DC",  # silver blue
 }
 
-STATUS_TEXT = {"Working": "Working", "Queued": "Waiting", "NeedsYou": "Needs you", "Done": "Done",
+STATUS_TEXT = {"Working": "On it", "Queued": "Up next", "NeedsYou": "Waiting for you", "Done": "Done",
                "Failed": "Didn't finish", "Stopped": "Stopped"}
 
 

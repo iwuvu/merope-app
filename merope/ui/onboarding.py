@@ -153,9 +153,6 @@ def build_steps(app) -> list[dict]:
              "Merope is a small star that lives on your screen, in the notch at the top. Ask it anything by voice "
              "or by typing. It sees your screen, points at things and helps you get them done.",
              next_label="Get started"),
-        step("permissions", "Let Merope in",
-             "Merope needs a few permissions before she can help. Grant each one; it takes a minute and you "
-             "only do it once on this device.", next_label="Continue"),
         step("account", "Connect your AI",
              "Merope thinks with the AI plan you already pay for. Pick the one you use and sign in; she "
              "installs what's needed and opens your browser.", next_label="Continue"),
@@ -163,6 +160,13 @@ def build_steps(app) -> list[dict]:
              "This is the colour of your star and of everything it draws for you. Pick one to see it light up "
              "in the notch. You can change it later in Settings."),
     ]
+    # Permissions are asked when a feature first needs them (merope/jit_perms.py), one reason each. The old
+    # up-front "Let Merope in" wall only comes back with config tour.permissions_first (or a restart that resumes it).
+    cfg = getattr(app, "cfg", None) or {}
+    if (cfg.get("tour") or {}).get("permissions_first") or cfg.get("onboarding_resume") == "permissions":
+        steps.insert(1, step("permissions", "Let Merope in",
+                             "Merope needs a few permissions before she can help. Grant each one; it takes a minute "
+                             "and you only do it once on this device.", next_label="Continue"))
     if mic:
         steps.append(step("mic", "Check your microphone",
                           "Say a few words in your normal voice. The bars move when Merope can hear you."))

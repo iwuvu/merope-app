@@ -131,8 +131,13 @@ def grab_region(left: int, top: int, width: int, height: int) -> Image.Image:
 def _grab_mac(mode, max_width, quality, hooks, **kw) -> Shot:
     """macOS: the monitor under the pointer through merope.plat (mss takes points there and returns Retina pixels;
     plat.mac.grab_image does the point/pixel conversion), then the same hooks and image building as Windows."""
-    from . import plat
+    from . import jit_perms, plat
     p = plat.get()
+    if not jit_perms.need("screen_recording", platform=p):
+        # without Screen Recording macOS hands back only the wallpaper and the menu bar ("you're on the desktop"):
+        # send no picture, and ask for the permission now, with its reason (once per 15 min)
+        print("[capture] no Screen Recording permission: no screenshot", flush=True)
+        return Shot()
     cx, cy = p.cursor_pos()
     m = p.monitor_at(cx, cy)
     img = p.grab_image(m)

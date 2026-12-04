@@ -5,7 +5,7 @@ and default. (The other pages: settings and settings-jobs-and-privacy.)
 
 ## Voice
 
-Where: Settings › Voice [settings/voice]
+Where: Settings › Voice & listening › Voice [settings/voice]
 
 - **Voice** (top): a list of Kokoro voices by accent with gender and traits; click one to use it. "All N …
   voices" / "Fewer voices" toggles the full list. `tts.kokoro_voice`, default `af_heart`. If the Kokoro files are
@@ -34,12 +34,12 @@ Output
 
 ## Companions
 
-Where: Settings › Companions [settings/companions]
+Where: Settings › Voice & listening › Companions [settings/companions]
 
 Who you talk to ("Say "Atlas, ...", "talk to Merope" or "both of you" to switch by voice")
 - **Answering now**: Merope | Atlas | Both. `companions.active`, default `merope`.
 - One card per companion (name, role, blurb) with a voice picker and **Hear <name>**. Merope's voice is the one on
-  the Voice page; Atlas's is the code agent's voice (Settings › Agents), default am_michael.
+  the Voice page; Atlas's is the code agent's voice (Settings › Helpers & routines › Agents), default am_michael.
 
 Personality
 - **Banter**: how often the one who isn't answering chimes in: Off, Low, Normal (at most one aside per 8 / 4
@@ -57,7 +57,7 @@ Speaking up on their own
 
 ## Microphone
 
-Where: Settings › Microphone [settings/microphone]
+Where: Settings › Voice & listening › Microphone [settings/microphone]
 
 - A warning card when another app is using the microphone ("Teams is using the microphone").
 - **Microphone**: which input I listen to for talking and dictation. `audio.input_device`, default "" (the
@@ -66,7 +66,7 @@ Where: Settings › Microphone [settings/microphone]
 
 ## Dictation
 
-Where: Settings › Dictation [settings/dictation]
+Where: Settings › Voice & listening › Dictation [settings/dictation]
 
 How it works
 - **Dictation key**: hold to dictate, double-tap for hands-free, Esc stops. **Change** opens Shortcuts.
@@ -96,7 +96,7 @@ Where: Settings › Shortcuts [settings/shortcuts]
 
 ## Cursor
 
-Where: Settings › Cursor [settings/cursor]
+Where: Settings › Look & cursor › Cursor [settings/cursor]
 
 Colour ("The star and everything it draws use this colour")
 - Swatches: Starlight #9DB8FF (my own), Cyan #52D6FF, Nebula #B49CFF, Gold #FFC95C, Rose #FF9EC4, Aurora #6FE0B0,
@@ -122,7 +122,7 @@ Scroll following and per-target colours have no row: `overlay.scroll_follow` and
 ## Calling (being built)
 
 <!-- refresh: calling. From builder X's plan; re-check against merope/wake.py and the real page when it lands. -->
-Where: Settings › Calling [settings/calling]
+Where: Settings › Voice & listening › Calling [settings/calling]
 
 Planned rows: on/off; the names we answer to (from Companions); follow-up window length (`wake.follow_s`, default
 10 s); sensitivity Relaxed / Balanced / Strict; wake chime; pause in calls / full screen; "Test: say a name" with

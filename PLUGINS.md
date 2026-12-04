@@ -438,7 +438,7 @@ line's audio length from `Speaker.on_play`); the cursor bubble only shows pointi
 
 ### Settings schema
 
-`schema` is a list of groups `{"title", "footer"?, "rows": [...]}` (or a flat list of rows = one untitled group).
+`schema` is a list of groups `{"title", "footer"?, "advanced"?, "rows": [...]}` (or a flat list of rows = one untitled group). `"advanced": true` folds the group under "More options" (search still finds its rows). Give every row a one-sentence `subtitle`. Settings shows its pages in 8 sections (`ui/bridge.py SETTINGS_SECTIONS`); a page id no section lists gets a section of its own, and `settings/<id>` keeps working.
 Every row has `type`, `title`, optional `subtitle`, `icon`, `enabled_if` ("a.b" or "!a.b": enabled while that config
 value is truthy / falsy). Value rows read and write config by `key` (dotted) with an optional `default`.
 

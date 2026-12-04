@@ -4,6 +4,23 @@ Plain-language notes on what changed. Newest first. "In progress" items are bein
 
 ---
 
+## v1.6.1 · Dec 4, 2026: Simpler, safer, and she knows when to talk
+
+**New**
+- **Simpler, like Grok Bot.** Settings are now 8 sections, each row with one plain sentence and the rest under "More options". The tray is short: Ask Merope, your last chats and jobs, Open, Settings, Quit. Permissions are asked only when a feature first needs them, with one reason and a button to the right settings page. Status reads like a person ("Looking around", "Typing", "Waiting for you").
+- **Ask Merope bar.** Ctrl+Alt+Space (Option+Space on a Mac) opens a small bar from any app.
+- **Tap to talk.** Tap the talk key (or the chat's mic) and she sends when you stop talking. Holding still works.
+- **She sounds alive.** A quick "mm" or "okay" in her own voice while she thinks, optional "mhm"s while you talk, and a more natural way of speaking.
+- **Smarter routines.** "Every weekday at 8", time zones, one catch-up run after sleep, routines that wake only when a page, file, folder, inbox or command changes, a "Keep running?" question for routines nobody reads, and a short morning "what needs you" brief.
+- **Walkthroughs move when you click.** Click where she points and the next step comes by itself.
+
+**Safer**
+- She never drives terminals, password managers or system settings; she asks you to do that one step.
+- Sign-in, captcha and code screens are handed to you and never sent to the AI.
+- If she's going round in circles she stops and asks: "I'll show you", "Try a different way" or "Stop".
+
+---
+
 ## v1.6.0 · Dec 4, 2026: Show her once, she learns it; helpers ask while they work
 
 **New**

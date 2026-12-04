@@ -578,9 +578,55 @@ class ConsentQueue(QObject):
 
 
 # ================================================================================================ PageRegistry
+# Settings shows ~8 sections (Grok Bot style); each section holds one or more of the registered sub-pages, shown as
+# tabs on top of the section. Page ids never change: "settings/voice" still opens Voice (inside "Voice & listening"),
+# and a section id opens its first page ("settings/listening" -> voice). A page no section lists (a plugin's) gets
+# a section of its own, before Privacy.
+SETTINGS_SECTIONS = [
+    ("general", "General", "settings", "Startup, your AI and updates",
+     ["general", "models", "updates"]),
+    ("listening", "Voice & listening", "volume", "How Merope sounds and how she hears you",
+     ["voice", "companions", "microphone", "calling", "dictation"]),
+    ("look", "Look & cursor", "cursor", "Her star, its drawings and the notch",
+     ["cursor", "appearance"]),
+    ("helpers", "Helpers & routines", "jobs", "Sisters who work in the background, and repeats",
+     ["agents", "routines"]),
+    ("connections", "Connections", "plug", "Apps, tools and your phone",
+     ["integrations", "telegram"]),
+    ("privacy", "Privacy & approvals", "privacy", "What she keeps, and when she asks first",
+     ["privacy"]),
+    ("shortcuts", "Shortcuts", "keyboard", "The keys you hold and press",
+     ["shortcuts"]),
+    ("about", "About", "about", "Versions, logs and what's new",
+     ["about", "heyclicky"]),
+]
+SECTION_ALIASES = {"voice-listening": "listening", "look-cursor": "look", "helpers-routines": "helpers",
+                   "privacy-approvals": "privacy", "permissions": "privacy", "island": "appearance",
+                   "window": "appearance", "models-ai": "models", "brain": "models"}
+
+
+def settings_sections(pages: list[dict]) -> list[dict]:
+    """Registered settings pages -> [{id, title, icon, subtitle, pages: [page ids]}] (empty sections dropped)."""
+    have = [p["id"] for p in pages]
+    listed = {pid for s in SETTINGS_SECTIONS for pid in s[4]}
+    out = []
+    for sid, title, icon, sub, members in SETTINGS_SECTIONS:
+        if sid == "privacy":   # plugin pages no section lists: one section each, before Privacy
+            for p in pages:
+                if p["id"] not in listed:
+                    out.append({"id": p["id"], "title": p["title"], "icon": p.get("icon", ""),
+                                "subtitle": p.get("subtitle", ""), "pages": [p["id"]]})
+        ids = [m for m in members if m in have]
+        if ids:
+            out.append({"id": sid, "title": title, "icon": icon, "subtitle": sub, "pages": ids})
+    return out
+
+
 class PageRegistry(QObject):
     """QML name `Pages`. `pages`: sidebar pages sorted by order. `settings`: settings sub-pages in insertion order
-    (or after= another id). Each entry: {id, title, icon, url, order, subtitle, schema, section, hasBackend}."""
+    (or after= another id). Each entry: {id, title, icon, url, order, subtitle, schema, section, hasBackend}.
+    `sections`: the settings pages grouped into sections (SETTINGS_SECTIONS); resolveSettings(id) maps a section
+    id or an alias to a page id."""
     changed = Signal()
 
     def __init__(self, app, parent=None):
@@ -646,8 +692,36 @@ class PageRegistry(QObject):
     def _get_settings(self):
         return [dict(p) for p in self._settings]
 
+    def _get_sections(self):
+        return settings_sections(self._settings)
+
+    def resolve_settings(self, pid: str) -> str:
+        """A settings page id, a section id or an alias -> the page id to show ("" when unknown)."""
+        pid = str(pid or "").strip().lower()
+        ids = [p["id"] for p in self._settings]
+        if pid in ids:
+            return pid
+        pid = SECTION_ALIASES.get(pid, pid)
+        if pid in ids:
+            return pid
+        sec = next((s for s in self._get_sections() if s["id"] == pid), None)
+        return sec["pages"][0] if sec else ""
+
+    def section_of(self, pid: str) -> dict:
+        pid = self.resolve_settings(pid)
+        return next((s for s in self._get_sections() if pid in s["pages"]), {})
+
+    @Slot(str, result=str)
+    def resolveSettings(self, pid: str):  # noqa: N802
+        return self.resolve_settings(pid)
+
+    @Slot(str, result="QVariantMap")
+    def sectionOf(self, pid: str):  # noqa: N802
+        return dict(self.section_of(pid))
+
     pages = Property("QVariantList", _get_pages, notify=changed)
     settings = Property("QVariantList", _get_settings, notify=changed)
+    sections = Property("QVariantList", _get_sections, notify=changed)
 
     @Slot(str, result=QObject)
     def backend(self, pid: str):

@@ -2,11 +2,11 @@
 
 Everything stays on this PC, except what goes to the model you picked with your question.
 
-Where: Settings › Privacy & permissions › What Merope keeps [settings/privacy]
+Where: Settings › Privacy & approvals › What Merope keeps [settings/privacy]
 
 ## What leaves the PC
 
-- To the model in Settings › Models, with each question: your words, a screenshot (unless Screenshots is Lean or
+- To the model in Settings › General › Models, with each question: your words, a screenshot (unless Screenshots is Lean or
   Never), page text when the page reader is used, the highlight, relevant memories and a short profile.
 - Background jobs run through Claude Code on your plan and can use the web and your connected apps.
 - The HeyClicky watch fetches HeyClicky's public changelog page.
@@ -16,7 +16,7 @@ Where: Settings › Privacy & permissions › What Merope keeps [settings/privac
 
 ## The data folder
 
-Where: Settings › Privacy & permissions › What Merope keeps › Data folder [settings/privacy]
+Where: Settings › Privacy & approvals › What Merope keeps › Data folder [settings/privacy]
 
 `%USERPROFILE%\rea-heyclicky\merope\data\` (open it with **Open**, or Help › Open the data folder):
 
@@ -44,7 +44,7 @@ Windows DPAPI so only your Windows account can read them).
 
 ## Deleting things
 
-- Chat history: Settings › Privacy & permissions › Chat history › **Clear history** → **Delete**.
+- Chat history: Settings › Privacy & approvals › Chat history › **Clear history** → **Delete**.
 - Memories, profile and style: Memory › **Forget everything**; single memories with Forget.
 - The audit list: **Clear list**. Backups delete themselves after 7 days.
 - "Always allow" choices: **Ask again** / **Ask for all**.

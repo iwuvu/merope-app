@@ -2,7 +2,8 @@ import QtQuick
 import ".."
 
 // Renders a declarative settings page (app.add_settings_page(..., schema=[...]); format in PLUGINS.md).
-// schema: list of groups {title, footer, rows: [...]} or a flat list of rows (one untitled group).
+// schema: list of groups {title, footer, advanced, rows: [...]} or a flat list of rows (one untitled group);
+// "advanced": true folds a group under "More options".
 // Row types (all bound to Config by "key"): toggle, choice, number, slider, text, secret, keys, button, info.
 // backend: QObject whose slots `button` rows can call by name. showHeader: title/subtitle at the top.
 ScrollPage {
@@ -65,6 +66,7 @@ ScrollPage {
             required property var modelData
             title: modelData.title || ""
             footer: modelData.footer || ""
+            advanced: modelData.advanced === true
             Repeater {
                 model: grp.modelData.rows || []
                 Loader {

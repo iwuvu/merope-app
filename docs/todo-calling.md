@@ -24,6 +24,10 @@ unchanged; with name listening off, Recorder opens its own stream exactly as bef
 - Probe measurements: VAD 0.06 ms/frame; small model on GPU ~100 ms per segment.
 
 ## Remaining
+- Fixed on b2/voice2 (Dec 4): `state()` reads the live `pause_reason()`, `_start_turn(key=)` opens the window for the
+  verdict's name, a rhyme that picks up the previous segment's line end counts as a verse ("across"), a negative
+  correction lifts the threshold by 0.06; test prints never crash a cp1252 console. `test_wake` in the worktree: 22 run,
+  all pass (Kokoro clip tests skip without models/). Old notes:
 - `tests/test_wake.py`: 29 tests, last run 24 pass / 5 fail. Open failures:
   - test_call_suppresses: the notch "on" flag is not re-sent after poll_context sets on_call (reason only
     updates in `_frame`; make `state()` use `pause_reason()` / ctx_reason).

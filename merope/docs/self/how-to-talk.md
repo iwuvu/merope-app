@@ -23,11 +23,11 @@ starts after 8 DIP of movement; no mouse button is needed). When you let go, the
 screenshot I see and the text under them is read with UI Automation and sent with your question.
 Turn it off with Screen highlight.
 
-Where: Settings › Cursor › The floating star › Screen highlight [settings/cursor]
+Where: Settings › Look & cursor › Cursor › The floating star › Screen highlight [settings/cursor]
 
 ## Calling me by name (being built)
 
-<!-- refresh: calling. Builder X is building merope/wake.py, merope/addressee.py and Settings › Calling.
+<!-- refresh: calling. Builder X is building merope/wake.py, merope/addressee.py and Settings › Voice & listening › Calling.
      Re-check this section against those files when they land. -->
 This feature is being built and may not be on your PC yet. When it lands:
 - Say "Merope, ..." or "Atlas, ..." without holding a key. A small local listener spots the name; the rest of
@@ -39,9 +39,9 @@ This feature is being built and may not be on your PC yet. When it lands:
 - "I wasn't talking to you" teaches it; it learns from corrections (data/wake.json).
 - Audio is never saved; it pauses during calls, full-screen apps, push to talk, and while we speak.
 - Planned settings: on/off, follow-up window length, sensitivity (Relaxed / Balanced / Strict), wake chime,
-  pause in calls / full screen, and a "Test: say a name" meter. Tray item "Listen for names".
+  pause in calls / full screen, and a "Test: say a name" meter.
 
-Where: Settings › Calling [settings/calling]
+Where: Settings › Voice & listening › Calling [settings/calling]
 
 ## Typing to me (text mode)
 
@@ -51,7 +51,7 @@ Shift+Enter starts a new line; the Send button turns into Stop while I answer.
 - **Read answers aloud** (switch under the box, config `chat.read_aloud`, default on): when it's off, typed
   questions are answered in text only, without speech.
 - Typed questions still get a screenshot (my own windows are hidden from it) unless screenshots are set to Never
-  in Settings › Models; the page reader reads the last window that wasn't mine.
+  in Settings › General › Models; the page reader reads the last window that wasn't mine.
 - The island's Home tab has "New chat" and the next-step pills; clicking a pill asks it.
 
 Where: Chat › message box [chat]
@@ -66,7 +66,7 @@ Where: Island › Chat tab [chat]
 - The tool `talk_to` does it too ("from the next turn").
 
 Where: Chat › Merope | Atlas | Both switcher [chat]
-Where: Settings › Companions › Who you talk to › Answering now [settings/companions]
+Where: Settings › Voice & listening › Companions › Who you talk to › Answering now [settings/companions]
 
 ## Dictation (F8)
 
@@ -76,7 +76,7 @@ Dictation types your words into whatever text field you're in; it is not a quest
 - "Clean up what I say" fixes punctuation and capitals and drops filler words, using your model.
 - Your word list helps with names and jargon. The first dictation asks once before it pastes into other apps.
 
-Where: Settings › Dictation [settings/dictation]
+Where: Settings › Voice & listening › Dictation [settings/dictation]
 
 ## What I see and send
 
@@ -86,8 +86,8 @@ Where: Settings › Dictation [settings/dictation]
   is selected (Page reader: Auto / Always / Off).
 - Relevant memories and a short profile of you.
 
-Where: Settings › Models › Seeing your screen › Screenshots [settings/models]
-Where: Settings › Privacy & permissions › What Merope reads › Page reader [settings/privacy]
+Where: Settings › General › Models › Seeing your screen › Screenshots [settings/models]
+Where: Settings › Privacy & approvals › What Merope reads › Page reader [settings/privacy]
 
 ## Follow-up suggestions
 

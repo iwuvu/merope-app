@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import ".."
 import "../components"
 
-// Settings > Privacy & permissions: how freely Merope acts (permissions.mode, merope/guard.py), what she did on
+// Settings > Privacy & approvals: how freely Merope acts (permissions.mode, merope/guard.py), what she did on
 // her own, what she reads, what she may do without asking, and what she keeps on this PC.
 // Backend: merope/ui/settings_backend.py PrivacyBackend.
 Page {
@@ -20,7 +20,7 @@ Page {
 
         PageHeader {
             width: parent.width
-            title: "Privacy & permissions"
+            title: "Privacy & approvals"
             subtitle: "Everything stays on this PC, except what goes to the model you picked"
             chip: "On this PC"
             chipTone: "success"
@@ -85,6 +85,7 @@ Page {
                     required property int index
                     showDivider: index > 0
                     title: modelData.title
+                    subtitle: "Ask me before Merope does this"
                     checked: modelData.ask
                     onToggled: (on) => page.pv.setAskFirst(modelData.key, on)
                 }
@@ -139,6 +140,7 @@ Page {
 
         Group {
             title: "What Merope reads"
+            advanced: true
             footer: "Screenshots and page text go only to the model in Settings > Models, with your question."
             SettingRow {
                 icon: "open"
@@ -166,6 +168,7 @@ Page {
 
         Group {
             title: "Always allowed"
+            advanced: true
             footer: "Merope asks before it runs commands, writes files or acts for you. These you told it to stop asking about."
             Repeater {
                 model: page.pv ? page.pv.alwaysAllowed : []
@@ -193,6 +196,7 @@ Page {
                 visible: page.pv !== null && page.pv.alwaysAllowed.length > 1
                 showDivider: true
                 title: "Ask again for all of them"
+                subtitle: "Forget every Always allow, so Merope asks first again"
                 GelButton {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Ask for all"; small: true; variant: "secondary"

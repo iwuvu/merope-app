@@ -12,9 +12,11 @@ SUBTITLES = {
     "stop": "Stop talking, clear the drawings and stop the turn",
     "dictation": "Hold to dictate into any app. Double-tap for hands-free",
     "text_mode": "Type a question instead of saying it",
+    "quick_ask": "Opens a small bar over any app: type, press Enter, and Merope gets it",
 }
-TITLES = {"push_to_talk": "Push to talk", "stop": "Stop", "dictation": "Dictation", "text_mode": "Type to Merope"}
-ORDER = ["push_to_talk", "stop", "dictation", "text_mode"]
+TITLES = {"push_to_talk": "Push to talk", "stop": "Stop", "dictation": "Dictation", "text_mode": "Type to Merope",
+          "quick_ask": "Ask Merope"}
+ORDER = ["push_to_talk", "quick_ask", "stop", "dictation", "text_mode"]
 
 _ALIASES = {"control": "ctrl", "left control": "left ctrl", "right control": "right ctrl", "win": "windows",
             "left win": "left windows", "right win": "right windows", "escape": "esc", "return": "enter",
@@ -123,13 +125,16 @@ class KeysBackend(QObject):
         if not combo:
             return ""
         import sys
-        if sys.platform == "darwin":   # the Mac key watcher (merope/hotkeys.py) binds one key, not combos
-            if "+" in combo:
-                return "On a Mac, pick a single key (like Right Option or F5)"
+        if sys.platform == "darwin":   # the Mac key watcher (merope/hotkeys.py): one key, or modifiers + one key
             try:
-                from ..hotkeys import mac_key
-                mac_key(combo, getattr(self.app, "cfg", None))
+                from ..hotkeys import mac_combo, mac_key
+                if "+" in combo:
+                    mac_combo(combo, getattr(self.app, "cfg", None))
+                else:
+                    mac_key(combo, getattr(self.app, "cfg", None))
             except ValueError:
+                if "+" in combo:
+                    return "On a Mac, pick one key, or modifiers and one key (like Option+Space)"
                 return f"{combo.title()} can't be watched on a Mac; pick another key"
         msg = self.conflict(name, combo)
         if msg:

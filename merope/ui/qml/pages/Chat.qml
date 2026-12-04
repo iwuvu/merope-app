@@ -389,6 +389,8 @@ Page {
         addressee: "the family"
         onSend: (t) => { view.stick = true; page.chat.send(t) }
         onStop: page.chat.stop()
+        talking: page.chat ? page.chat.talking : false
+        onTalk: page.chat.talk()
         onReadAloudToggled: (on) => Config.set("chat.read_aloud", on)
     }
 }
