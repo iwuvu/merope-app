@@ -46,23 +46,18 @@ export function VoiceOrb({ state, signals, size = 248, paused }: { state: FaceSt
   const quiet = state === "idle" || state === "sleeping";
   return (
     <div className="relative" style={{ width: size, height: size }}>
-      {/* outer glow */}
-      <div
-        className="pointer-events-none absolute -inset-[22%] rounded-full"
-        style={{ background: "radial-gradient(circle, rgba(157,184,255,0.30) 0%, rgba(90,111,196,0.18) 40%, rgba(21,26,68,0) 70%)" }}
-      />
       <div ref={boxRef} className="absolute inset-0 will-change-transform">
         <div
           className="absolute inset-0 overflow-hidden rounded-full"
           style={{
             // the sphere: Star core → Starlight → Indigo 2 → Indigo at the rim
             background: "radial-gradient(circle at 50% 42%, #F4F8FF 0%, #C9D6F5 14%, #9DB8FF 34%, #5A6FC4 56%, #232A66 76%, #151A44 100%)",
-            maskImage: "radial-gradient(circle, #000 62%, transparent 71%)",
-            WebkitMaskImage: "radial-gradient(circle, #000 62%, transparent 71%)",
+            maskImage: "radial-gradient(circle, #000 68%, transparent 70.5%)",
+            WebkitMaskImage: "radial-gradient(circle, #000 68%, transparent 70.5%)",
           }}
         >
           {/* the moving texture: ElevenLabs' shader, blurred and blended softly into the sphere */}
-          <div className="absolute -inset-[6%]" style={{ filter: "blur(16px)", opacity: 0.55, mixBlendMode: "soft-light" }}>
+          <div className="absolute -inset-[6%]" style={{ filter: `blur(${Math.round(size * 0.07)}px)`, opacity: 0.55, mixBlendMode: "soft-light" }}>
             <Suspense fallback={null}>
               <Orb
                 className="size-full"

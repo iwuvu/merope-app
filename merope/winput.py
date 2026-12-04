@@ -496,6 +496,83 @@ def focused_text(max_chars: int = 20000) -> str | None:
     return None
 
 
+_P = {"is_password": 30019, "name": 30005, "automation_id": 30011, "class_name": 30012, "help": 30013,
+      "aria_role": 30101, "aria_props": 30102, "localized": 30004}
+
+
+def _uia_url_host(uia, el) -> str:
+    """The host of the web page around el: Chromium and Firefox give their Document element the page's URL as its
+    Value. Walks up at most 30 parents; "" outside a page."""
+    from urllib.parse import urlsplit
+    walker = uia.ControlViewWalker
+    node = el
+    for _ in range(30):
+        if node is None:
+            return ""
+        try:
+            if node.CurrentControlType == 50030:  # Document
+                v = str(node.GetCurrentPropertyValue(30045) or "")
+                if "://" in v:
+                    return (urlsplit(v).hostname or "").lower()
+            node = walker.GetParentElement(node)
+        except Exception:  # noqa: BLE001
+            return ""
+    return ""
+
+
+def focused_field(before_chars: int = 200, want_before: bool = True) -> dict:
+    """The focused control's facts for dictation (merope/dictation_field.py props): app, exe, pid, own, host, role,
+    labels, is_password, secure (the reason, "" if not) and up to before_chars of text before the caret. Nothing is
+    read from a secure field. {} when UI Automation can't say."""
+    try:
+        from comtypes.gen import UIAutomationClient as UIA
+
+        from . import dictation_field as DF
+        from . import snap, winutil
+        uia = snap._uia()
+        el = uia.GetFocusedElement()
+        if el is None:
+            return {}
+        pid = int(el.CurrentProcessId or 0)
+        out = {"pid": pid, "own": pid == os.getpid(), "app": winutil.app_name(pid) if pid else ""}
+        out["exe"] = (out["app"] + ".exe") if out["app"] else ""
+        ct = int(el.CurrentControlType or 0)
+        out["role"] = {50004: "Edit", 50030: "Document", 50003: "ComboBox"}.get(ct, str(ct))
+        for k, pidn in _P.items():
+            try:
+                v = el.GetCurrentPropertyValue(pidn)
+                out[k] = bool(v) if k == "is_password" else str(v or "")
+            except Exception:  # noqa: BLE001
+                pass
+        ap = out.get("aria_props", "")
+        m = [s.split("=", 1)[1] for s in ap.split(";") if s.strip().lower().startswith("autocomplete=")]
+        if m:
+            out["autocomplete"] = m[0]
+        if DF.is_browser(out["app"]):
+            out["host"] = _uia_url_host(uia, el)
+        out["secure"] = DF.secure_reason(out)
+        if out["secure"] or out["own"] or not want_before:
+            return out
+        before = ""
+        p = el.GetCurrentPattern(UIA.UIA_TextPatternId)
+        if p:
+            tp = p.QueryInterface(UIA.IUIAutomationTextPattern)
+            sel = tp.GetSelection()
+            if sel and sel.Length:
+                r = sel.GetElement(0).Clone()
+                r.MoveEndpointByRange(1, r, 0)          # End -> Start: a caret at the selection's start
+                r.MoveEndpointByUnit(0, 0, -int(before_chars))   # Start back by characters
+                before = str(r.GetText(before_chars + 50) or "")
+        if not before:
+            p = el.GetCurrentPattern(UIA.UIA_ValuePatternId)
+            if p:
+                before = str(p.QueryInterface(UIA.IUIAutomationValuePattern).CurrentValue or "")
+        out["before"] = before.replace("\r\n", "\n")[-before_chars:]
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _norm(s: str) -> str:
     return " ".join(str(s or "").split())
 

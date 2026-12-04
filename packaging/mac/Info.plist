@@ -13,6 +13,8 @@
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Merope listens when you hold the key or say her name.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Merope opens Terminal once to finish setting herself up.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Merope uses Apple Events to open and control apps when you ask her to, and once to finish setting herself up.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Merope turns what you say into text so she can answer you.</string>
+  <key>NSScreenCaptureUsageDescription</key><string>Merope looks at your screen when you ask her about it, so she can point at things and help.</string>
 </dict>
 </plist>

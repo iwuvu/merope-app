@@ -43,7 +43,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import addressee as A
-from .audio import InputHub, rms, set_shared, shared
+from . import audio as _audio
+from .audio import BluetoothOnly, InputHub, rms, set_shared, shared
 
 RATE = 16000
 FRAME = 512
@@ -905,12 +906,27 @@ class Listener:
             return
         self.ensure_models()
         self._stop.clear()
-        dev = (getattr(self.app, "cfg", {}).get("audio") or {}).get("input_device") or None
+        cfg = getattr(self.app, "cfg", {}) or {}
+        dev = _audio.picked_input(cfg) or None
+        try:        # a Bluetooth mic is never held open in the background (its headset's sound goes quiet)
+            plan = _audio.listen_plan(cfg)
+        except Exception:  # noqa: BLE001
+            plan = {"device": dev, "bt": "", "paused": False}
+        if plan["paused"]:
+            self._bt_pause(plan["bt"])
+            return
+        if plan["bt"]:
+            dev = plan["device"]
         hub = shared()
-        if hub is None or not hub.matches(dev):
-            hub = InputHub(dev)
-            hub.start()
+        if hub is None or not hub.matches(dev) or (_audio.is_bluetooth(hub.opened_name) and hub.running):
+            hub = InputHub(dev, background=True)
+            try:
+                hub.start()
+            except BluetoothOnly:
+                self._bt_pause(plan["bt"] or dev or "")
+                return
             set_shared(hub)
+        self._bt_stop_wait()
         self.hub = hub
         self._tok = hub.subscribe(self._on_block)
         self.running = True
@@ -924,7 +940,56 @@ class Listener:
         print(f"[wake] listening for {', '.join(self.display_names().values())}", flush=True)
         self._notify()
 
+    # ---- a Bluetooth-only mic: listen only while the talk key is held
+    def _bt_pause(self, name: str):
+        """Only a Bluetooth mic: name listening waits (push-to-talk opens the headset only while held). A one-time
+        notice; a quiet check every few seconds starts listening once another mic is plugged in or picked."""
+        self.running = False
+        self.reason = "bluetooth"
+        print(f"[wake] not listening in the background: {name or 'the mic'} is Bluetooth (its sound would go quiet)",
+              flush=True)
+        if not getattr(self, "_bt_told", False):
+            self._bt_told = True
+            note = _audio.bt_pause_notice()
+            try:
+                self.app.speak(note)
+            except Exception:  # noqa: BLE001
+                print(f"[wake] {note}", flush=True)
+        ev = getattr(self, "_bt_wait", None)
+        if ev is None or ev.is_set():
+            ev = self._bt_wait = threading.Event()
+            if self.threaded:
+                threading.Thread(target=self._bt_wait_loop, args=(ev,), daemon=True, name="wake-btwait").start()
+        self._notify()
+
+    def _bt_wait_loop(self, ev, every: float = 5.0):
+        while not ev.wait(every):
+            if self.bt_recheck():
+                return
+
+    def bt_recheck(self) -> bool:
+        """True when it started listening (another mic appeared or was picked)."""
+        if self.running or self.reason != "bluetooth":
+            return True
+        try:
+            if _audio.listen_plan(getattr(self.app, "cfg", {}) or {})["paused"]:
+                return False
+            self.start()
+        except Exception:  # noqa: BLE001
+            return False
+        return self.running
+
+    def _bt_stop_wait(self):
+        ev = getattr(self, "_bt_wait", None)
+        if ev is not None:
+            ev.set()
+
     def stop(self):
+        if not self.running and self.reason == "bluetooth":
+            self._bt_stop_wait()
+            self.reason = "off"
+            self._notify()
+            return
         if not self.running:
             return
         self.running = False
@@ -943,7 +1008,7 @@ class Listener:
         self._notify()
 
     def restart_device(self):
-        if self.running:
+        if self.running or self.reason == "bluetooth":
             self.stop()
             self.start()
 
@@ -977,12 +1042,17 @@ class Listener:
                 cv = getattr(self.app, "clear_voice", None)
                 if cv is not None and cv.tick():
                     print("[wake] took the mic back (it was still released after speech)", flush=True)
-                if self.hub is not None and self.hub.open_stream and not self.hub.running and not self.hub.held:
+                hub = self.hub
+                if hub is not None:
                     try:
-                        self.hub.restart(self.hub.device)   # the mic came back / was re-plugged
+                        hub.revive()   # the mic came back / was re-plugged (atomic: never races ClearVoice)
+                    except BluetoothOnly:   # it came back as the Bluetooth headset: don't hold that one open
+                        self.stop()
+                        self._bt_pause(hub.device or "")
+                        return
                     except Exception as e:  # noqa: BLE001
                         self.reason = "error"
-                        self.hub.error = str(e)
+                        hub.error = str(e)
                         self._notify()
             except Exception:  # noqa: BLE001
                 traceback.print_exc()

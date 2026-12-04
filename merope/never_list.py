@@ -27,6 +27,7 @@ CATEGORIES = {
     "passwords": ("it holds passwords", "a password manager"),
     "settings": ("it changes system settings", "the system settings"),
     "self": ("it is me", "Merope's own window"),
+    "browser": ("it is the browser's own settings or code", "the browser's own pages"),
 }
 
 # Windows process image names (lower case, with .exe)
@@ -96,6 +97,18 @@ LAUNCH_WORDS = {
 URL_SCHEMES = {"ms-settings:": "settings", "x-apple.systempreferences:": "settings",
                "onepassword:": "passwords", "bitwarden:": "passwords", "keepassxc:": "passwords",
                "wt:": "terminal", "ssh:": "terminal", "telnet:": "terminal"}
+
+
+# Web pages Merope's own browser never drives (own_browser.py, browser_ext.py, the browser tool): the browser's
+# own pages and code links, and password-manager web vaults. A host entry also covers its subdomains.
+WEB_SCHEMES = {"chrome:": "browser", "edge:": "browser", "brave:": "browser", "chrome-extension:": "browser",
+               "extension:": "browser", "devtools:": "browser", "view-source:": "browser", "javascript:": "browser",
+               "file:": "browser", "chrome-search:": "browser", "chrome-untrusted:": "browser"}
+WEB_HOSTS = {
+    "passwords": ("vault.bitwarden.com", "vault.bitwarden.eu", "1password.com", "1password.eu", "1password.ca",
+                  "lastpass.com", "passwords.google.com", "passwords.google", "keepersecurity.com",
+                  "app.dashlane.com", "app.nordpass.com", "pass.proton.me", "roboform.com"),
+}
 
 
 @dataclass
@@ -207,6 +220,30 @@ def check_launch(name: str) -> Block | None:
     for cat, names in NAMES.items():
         if t in names or t.removesuffix(".app") in names:
             return Block(cat, name.strip()[:40], *CATEGORIES[cat])
+    return None
+
+
+def check_site(url: str) -> Block | None:
+    """A web address Merope's own browser must not drive: the browser's own pages (chrome://, edge://, about: other
+    than about:blank, extensions, devtools, view-source:, javascript:, file:) and password-manager vaults."""
+    u = str(url or "").strip()
+    low = u.lower()
+    if not low or low in ("about:blank", "about:blank#blocked"):
+        return None
+    for scheme, cat in WEB_SCHEMES.items():
+        if low.startswith(scheme):
+            return Block(cat, "the browser's " + scheme.rstrip(":") + " page", *CATEGORIES[cat])
+    if low.startswith("about:"):
+        return Block("browser", "the browser's " + low[:20] + " page", *CATEGORIES["browser"])
+    from urllib.parse import urlsplit
+    try:
+        host = (urlsplit(u if "://" in u else "https://" + u).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return None
+    for cat, hosts in WEB_HOSTS.items():
+        for h in hosts:
+            if host == h or host.endswith("." + h):
+                return Block(cat, host, *CATEGORIES[cat])
     return None
 
 

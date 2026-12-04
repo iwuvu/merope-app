@@ -81,7 +81,7 @@ class Orchestrator:
         self.recorder: Any = None
         self.router = Router(self.motor, emit=self.broadcast, mcp=self.mcp, http=self.http,
                              confirm=self.confirm, promotion=self.promotion, data_dir=data_dir,
-                             ax_driver=self.ax_driver, apppage=self._apppage())
+                             ax_driver=self.ax_driver, apppage=self._apppage(), browser=self._browser())
 
     # -- optional subsystems (each degrades to "not available" instead of crashing) ---------------------------
     def _apppage(self) -> Any:
@@ -97,6 +97,22 @@ class Orchestrator:
             from .apppage import AppPages, RouterPort
             return RouterPort(AppPages(cfg, self.data_dir),
                               ask=lambda q, opts: opts[0] if self.confirm(q, {"risk": "external"}) else None)
+        except Exception:
+            return None
+
+    def _browser(self) -> Any:
+        """Tier 3 browser route (merope/own_browser.py): Merope's own Chrome / Edge window, unless config
+        browser.mode is "off". The sign-in card goes to the Halo gate: a yes means "done"."""
+        try:
+            from .config import ROOT
+            cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8")).get("browser") or {}
+        except (OSError, ValueError):
+            cfg = {}
+        try:
+            from .own_browser import RouterPort
+            if str(cfg.get("mode") or "own").lower() == "off":
+                return None
+            return RouterPort(cfg, ask=lambda q, opts: opts[0] if self.confirm(q, {"risk": "external"}) else None)
         except Exception:
             return None
 
@@ -222,7 +238,39 @@ class Orchestrator:
                          "tier_badge": min(tiers) if tiers else None, "group": "Skills",
                          "params": {k: {kk: vv for kk, vv in v.items() if kk != "default"}
                                     for k, v in s.params_spec.items()}})
-        return acts + BUILTIN_ACTIONS
+        from . import palette_features
+        return acts + BUILTIN_ACTIONS + palette_features.actions(self._config())
+
+    def _config(self) -> dict:
+        try:
+            from .config import ROOT as CROOT
+            return json.loads((CROOT / "config.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError, ImportError):
+            return {}
+
+    def run_feature(self, action: dict, params: dict) -> dict:
+        """Palette actions for the v1.6.x features (merope/palette_features.py). The halo pill gets the human step
+        line; the words go to Merope as if typed, so the feature's own tool and every consent card run as usual."""
+        from . import palette_features
+        step = str(action.get("step") or "")
+        if action.get("local"):          # the permission check: the same answer as merope.preflight
+            self.broadcast("tier.step", {"tier": action["tier_badge"], "step": 1, "of": 1, "label": step[:80]})
+            return {"checks": preflight.run(), "step": step}
+        text = palette_features.run_text(action, params)
+        if not text:                     # needs the user's words: the shell opens the Ask bar with this typed
+            return {"prefill": action.get("prefill", ""), "open": "ask", "step": step}
+        self.broadcast("tier.step", {"tier": action["tier_badge"], "step": 1, "of": 1, "label": step[:80]})
+        return {**self.send_text(text), "step": step}
+
+    def send_text(self, text: str) -> dict:
+        """Text to Merope: the face bus's ask.send when she runs in this process, else the palette inbox."""
+        if "ask.send" in self.handlers:
+            return self.handlers["ask.send"]({"text": text})
+        inbox = self.data_dir / "inbox" / "palette_prompts.jsonl"
+        inbox.parent.mkdir(parents=True, exist_ok=True)
+        with inbox.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"text": text}) + "\n")
+        return {"queued": True}
 
     def run_skill_async(self, skill_id: str, params: dict, dry_run: bool) -> str:
         task_id = uuid.uuid4().hex[:10]
@@ -262,6 +310,9 @@ class Orchestrator:
                 with inbox.open("a", encoding="utf-8") as f:
                     f.write(json.dumps({"text": (params.get("params") or {}).get("text", "")}) + "\n")
                 return {"queued": True}
+            from .palette_features import BY_ID as FEATURE_ACTIONS
+            if aid in FEATURE_ACTIONS:
+                return self.run_feature(FEATURE_ACTIONS[aid], params.get("params") or {})
             if aid == "merope.discover":
                 target = (params.get("params") or {}).get("target", "") or (params.get("params") or {}).get("text", "")
                 if not target:

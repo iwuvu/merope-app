@@ -22,6 +22,7 @@ once; a gold "Restart" chip means that one needs Merope restarted.
 | Look & cursor (look) | Cursor | settings/cursor | Star colour, drawings, the floating star | settings-sound-and-keys |
 | | Island & window | settings/appearance | What the notch opens | this file |
 | Helpers & routines (helpers) | Agents | settings/agents | Background jobs and the Pleiades agents | settings-jobs-and-privacy |
+| | Where agents work | settings/boxes | Pair a Linux box; sisters work there instead of on your screen | agent-computers |
 | | Routines | settings/routines | Jobs on a schedule | settings-jobs-and-privacy |
 | Connections (connections) | Integrations | settings/integrations | Connected apps and custom connectors | settings-jobs-and-privacy |
 | | Telegram | settings/telegram | Talk to Merope from your phone | this file |

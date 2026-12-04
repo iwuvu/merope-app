@@ -12,8 +12,11 @@
    same name is kept in versions/). Durable hand-off: data/pending/learn/<id>.json is written before the model call
    and removed only once the user answered; leftovers are retried at the next start (at most MAX_TRIES times).
 4. learn_demo: the same for take-over demos already in data/demos (the newest not learned yet, or one by name).
-5. Replay: a later request that matches a taught skill gets a context line naming it; skill op "run" fills its
-   {placeholders} (run_text) and hands the steps to the model, preferred route first.
+5. Replay: a later request that matches a taught skill gets a context line naming it; skill op "run" replays the
+   compiled plan with no model (skill_replay.py, O-H-V-A-C per step) and hands the model only the steps from the
+   first one that fails; with no plan it fills the {placeholders} (run_text) and hands the steps to the model.
+6. Upkeep: per-skill runs and a weekly suggest-only tidy (skill_hygiene.py); after a take-over she offers once to
+   learn the recording (learn_offer.py).
 
 Windows and macOS share every line here; only the hook and the element lookup differ (takeover.py). With no hook
 (no permission) watch_me says so and records nothing.
@@ -50,6 +53,7 @@ Rules:
 - Route: if "Faster routes" lists an API or MCP tool that does this task, make it the preferred way (use_api with server/tool/args, placeholders in the args) and keep the screen steps as the fallback. Otherwise the steps name the app's controls (UI Automation / Accessibility names), keyboard shortcuts before mouse.
 - Name the KIND of task, not this one instance ("send-whatsapp-text", not "text-ahmed-hello").
 - Never write passwords, codes or secrets; a secret becomes {password} and is asked for each time.
+- Check after: say what proves it worked, seen in the app once the task is done (the sent text in the chat, a "Saved" label, a file that exists). Merope checks it after every run and stops using a skill whose check keeps failing.
 Reply with the SKILL.md only, exactly in this shape:
 ---
 name: kebab-case-name
@@ -68,6 +72,10 @@ title: <the task in a few plain words, e.g. send a WhatsApp text>
 
 ## Steps
 1. ...
+
+## Check after
+- on screen: <text that shows once it worked, with {placeholders}>
+- control: <a control that is there only once it worked> (optional)
 
 ## Pitfalls
 - ..."""
@@ -336,6 +344,8 @@ def offer(app, draft: dict, demo_path="", *, ask_fn=None, cancelled=None, data=N
                             "demo": Path(str(demo_path)).name if demo_path else ""})
     if res.startswith("ok") and demo_path:
         _mark(demo_path, "saved:" + name, data)
+        from . import skill_replay          # concrete steps -> a zero-token replay plan (skill_replay.py)
+        skill_replay.compile_for(name, demo_path, draft, sk)
     return res
 
 
@@ -455,7 +465,14 @@ def matching(text: str, base=None) -> dict | None:
     from .capabilities import tokens
     q = tokens(text)
     best, top = None, 0
+    try:      # a benched skill (its check after failed twice, merope/skill_checks.py) is not offered by itself
+        from .skill_hygiene import get as _hy
+        hy = _hy(base)
+    except Exception:  # noqa: BLE001
+        hy = None
     for s in taught(base):
+        if hy is not None and hy.benched(s["name"]):
+            continue
         st = tokens(f"{s['name']} {s['title']} {s['description']}")
         core = tokens(f"{s['name']} {s['title']}")
         hit = len(q & st)
@@ -504,6 +521,15 @@ def watch_tool(app, data=None, background=True):
         path, line = record(app, goal, (ctx or {}).get("cancelled"), data=data)
         if path is None:
             return line
+        try:                                # a recording for an approved skill repair (skill_hygiene.py)
+            from . import skill_hygiene
+            fixed = skill_hygiene.get(Path(data) / "skills" if data else None).take_repair_demo(path, goal)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            fixed = None
+        if fixed:
+            _mark(path, "repair", data)
+            return fixed
         entry = queue(path, data)
         if background:
             _background(app, entry, data)
@@ -561,3 +587,9 @@ def setup(app):
     if hasattr(app, "add_context"):
         app.add_context(lambda text, shot=None: context_line(text))
     _startup(app)
+    from . import learn_offer, skill_hygiene, skill_replay
+    for mod in (skill_replay, skill_hygiene, learn_offer):   # zero-token replay, weekly tidy, learn after take-over
+        try:
+            mod.setup(app)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()

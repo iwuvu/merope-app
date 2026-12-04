@@ -6,6 +6,7 @@ import { PROMPT_SEND } from "@/rpc/types";
 import { PaletteBody } from "./PaletteBody";
 import { usePalette } from "./usePalette";
 import { LOCAL_ACTIONS, runLocal } from "./runLocal";
+import { openAskPrefilled } from "./prefill";
 
 /** `palette` window: toggled by CommandOrControl+Shift+K (global) or Ctrl/Cmd+K inside Merope windows. */
 export function PaletteView() {
@@ -34,6 +35,11 @@ export function PaletteView() {
           onRun={(a) => {
             hide();
             void runLocal(a).then((local) => !local && p.run(a.action_id));
+          }}
+          onPrefill={async (a) => {
+            const shown = await openAskPrefilled(a.prefill ?? "");
+            if (shown) hide();
+            return shown;
           }}
           onAsk={(text) => {
             hide();

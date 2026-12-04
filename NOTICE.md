@@ -24,9 +24,25 @@ plan the user approves or undoes); no code copied there.
 `merope/routine_schedule.py` is modified from `backend/app/services/routine_schedule.py` (weekday and cron schedules
 in a time zone, next run, missed runs, plain-language summary; its own cron reader replaces APScheduler).
 
+- **Nod** by n8n GmbH (github.com/n8n-io/nod), Apache-2.0, Copyright 2026 n8n GmbH. Portions from Nod:
+  `merope/effects.py` (the side-effect ledger: the claim states of `src/server/vault-use.ts`, the interrupted-call text
+  of `src/providers/pi/checkpoint.ts` and the owner-quote rule of `src/server/trust-basis.ts`, as behaviour in Python;
+  one sentence verbatim) and `merope/proof.py` (the task's `doneWhen` from `src/server/tasks.ts`; three prompt
+  sentences verbatim from `src/runtime/prompt.ts`). `merope/skill_checks.py` follows Nod's learned-skill rule of going
+  stale after two failures in a row (`src/server/learned-skills.ts`); no code copied there. Changes are noted in each
+  file's header. Licence text: `merope/third_party/nod/LICENSE`; Nod's NOTICE: `merope/third_party/nod/NOTICE`.
 - **OpenHands** software-agent-sdk (github.com/OpenHands/software-agent-sdk), MIT, Copyright (c) 2026 OpenHands
   contributors. `merope/stuck.py` is adapted from `openhands/sdk/conversation/stuck_detector.py` (the drive's stuck
   detector). Licence text: `merope/third_party/openhands/LICENSE`.
+
+Agent computers (`merope/box_agent`, `scripts/box/install_linux_box.sh`): these run on the user's own Linux box and
+are installed there from Ubuntu's packages by the install script. Merope does not bundle or modify them:
+
+- **noVNC** (github.com/novnc/noVNC), MPL-2.0 (https://mozilla.org/MPL/2.0/). Its unmodified `vnc.html` is served
+  from the box and shown in the box view (`apps/shell/src/box/BoxView.tsx`) through a local relay.
+- **websockify** (github.com/novnc/websockify), LGPL-3.0; **x11vnc**, GPL-2.0; **Xvfb** (X.Org), MIT/X11;
+  **Openbox**, GPL-2.0; **Playwright MCP** (github.com/microsoft/playwright-mcp), Apache-2.0, fetched by npx on the box.
+- Behaviour only, no code: box hand-off from Grok Bot; leases, fencing tokens and "uncertain, never replayed" from Nod.
 
 Alive UI (the web shell, `apps/shell`; details in `assets/CREDITS.md`):
 

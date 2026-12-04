@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import fence
 
-FINISHED = ("Done", "Failed", "Stopped")
+FINISHED = ("Done", "Check", "Failed", "Stopped")
 _lock = threading.RLock()
 
 

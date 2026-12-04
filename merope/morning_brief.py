@@ -14,6 +14,9 @@ The card is computed from live state, so an item leaves only when something reso
 answered, the question was answered, the routine ran fine again, the result was opened or heard), never because
 time passed. It is rewritten only when its content changed, and never while Merope is mid-turn.
 
+The morning greeting may follow "Good morning." with one line from yesterday's journal (its "Next time ..." lesson,
+merope/journal.py) when there is one.
+
 config.json "proactive": {"brief": true, "brief_after": "06:00"}
 """
 import datetime as dt
@@ -182,6 +185,18 @@ def text(items: list[dict]) -> str:
     return "\n".join(f"- {i['title']}" for i in items) if items else EMPTY
 
 
+def journal_line(app, now: dt.datetime) -> str:
+    """One line from yesterday's journal (merope/journal.py), only when it holds a lesson; "" otherwise."""
+    j = app.__dict__.get("journal") if hasattr(app, "__dict__") else None
+    if j is None:
+        return ""
+    try:
+        return str(j.morning_line(now.date()) or "")
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        return ""
+
+
 # ============================================================================================== the daily brief
 class Brief:
     """Owned by proactive.Proactive. state is its saved dict: brief_day (spoken), brief_hash (card on screen)."""
@@ -231,6 +246,10 @@ class Brief:
                 self._save()
                 return ""
             line = speech(items, greet, now.hour)
+            if greet:
+                opener = journal_line(self.app, now)
+                if opener:
+                    line = f"{line.split('. ', 1)[0].rstrip('.')}. {opener}" +                         (f" {line.split('. ', 1)[1]}" if ". " in line else "")
             self.state["brief_hash"] = digest(items)
             self._save()
             print(f"[brief] {len(items)} item(s)", flush=True)

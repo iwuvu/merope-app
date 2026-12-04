@@ -38,6 +38,16 @@ class Shot:
     height: int = 0
     img_w: int = 0
     img_h: int = 0
+    # why there is no picture: "screen_recording" (macOS gave no Screen Recording, or the picture would be wallpaper
+    # only); main.py then tells the model to say so (BLOCKED_NOTE) instead of describing a wallpaper
+    blocked: str = ""
+
+
+# added to the turn when Shot.blocked is set: she says she can't see, never guesses
+BLOCKED_NOTE = ("[Screen] You could NOT see the user's screen this turn: macOS has not given Merope Screen Recording, "
+                "so any picture would show only the wallpaper. If the request is about the screen, say that in one "
+                "short sentence and tell them the Screen & System Audio Recording settings page is open: switch Merope "
+                "on there, then press Quit & Reopen. Never describe or guess what is on the screen.")
 
 
 def _cursor_pos() -> tuple[int, int]:
@@ -131,18 +141,24 @@ def grab_region(left: int, top: int, width: int, height: int) -> Image.Image:
 def _grab_mac(mode, max_width, quality, hooks, **kw) -> Shot:
     """macOS: the monitor under the pointer through merope.plat (mss takes points there and returns Retina pixels;
     plat.mac.grab_image does the point/pixel conversion), then the same hooks and image building as Windows."""
-    from . import jit_perms, plat
+    from . import jit_perms, mac_screen_perm, plat
     p = plat.get()
-    if not jit_perms.need("screen_recording", platform=p):
+    if mode != "text" and not p.permissions().get("screen_recording", True):
         # without Screen Recording macOS hands back only the wallpaper and the menu bar ("you're on the desktop"):
-        # send no picture, and ask for the permission now, with its reason (once per 15 min)
+        # send no picture; the system is asked once, then its settings page opens with a Quit & Reopen card
         print("[capture] no Screen Recording permission: no screenshot", flush=True)
-        return Shot()
+        mac_screen_perm.blocked(jit_perms._app)
+        return Shot(blocked="screen_recording")
     cx, cy = p.cursor_pos()
     m = p.monitor_at(cx, cy)
     img = p.grab_image(m)
     if img is None:
         return Shot()
+    if mode != "text" and getattr(p, "screen_looks_blind", lambda: False)():
+        # the grant is listed but this process can't use it yet (granted after start) or it went to another identity
+        print("[capture] the screenshot would be wallpaper only: no screenshot", flush=True)
+        mac_screen_perm.blocked(jit_perms._app)
+        return Shot(blocked="screen_recording")
     mon = m.as_mss()
     cursor = (cx - mon["left"], cy - mon["top"]) if m.contains(cx, cy) else None
     for hook in hooks:

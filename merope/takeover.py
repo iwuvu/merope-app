@@ -233,6 +233,26 @@ class TakeoverWatch:
 
 
 # ------------------------------------------------------------------------------------------- one lead, shared
+task_listeners: list = []   # fn(goal, demos, ending, source) when a task the user took part in ends (learn_offer.py)
+
+
+def task_ended(goal: str, demos, ending: str = "", source: str = "") -> int:
+    """A drive or recipe in which the user took over has ended: tell the listeners about the demos it saved.
+    Never raises; returns how many listeners were told."""
+    demos = [d for d in (demos or []) if d]
+    if not demos:
+        return 0
+    n = 0
+    for fn in list(task_listeners):
+        try:
+            fn(goal, list(demos), ending, source)
+            n += 1
+        except Exception:  # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+    return n
+
+
 SHOW_ME = "I'll show you"   # the extra option on every question a task asks: "go ahead, take the mouse"
 SHOW_WAIT_S = 180.0         # after "I'll show you": how long to wait for the first real input before asking again
 

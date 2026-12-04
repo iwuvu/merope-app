@@ -30,7 +30,10 @@ from datetime import datetime
 from pathlib import Path
 
 from . import agents_cast as ac
+from . import effects as E
 from . import jobs_core as core
+from . import loud
+from . import proof as PF
 from . import results as R
 from . import routine_log as RL
 from .config import ROOT
@@ -91,6 +94,16 @@ class JobManager:
         self.wall = time.time
         c = self.cfg
         c.setdefault("connections", [dict(core.BROWSER_DEFAULT)])
+        # loud failures (merope/loud.py): one notice with a Fix for a failed routine, a signed-out CLI, a watch error
+        self.alarms = loud.Alarms(app, self.data / "alarms.json")
+        self.alarms.fixes.update({"retry": lambda a: self.retry(a.get("job_id") or ""),
+                                  "pause": lambda a: self.pause_routine(a.get("routine_id")),
+                                  "resume": lambda a: ("ok: resumed" if self.resume_routine(a.get("routine_id"))
+                                                       else "error: that routine is gone")})
+        try:
+            app.alarms = self.alarms
+        except AttributeError:
+            pass
 
     # ------------------------------------------------------------------------------------------ config
     @property
@@ -176,6 +189,20 @@ class JobManager:
         from . import live_approval as la
         if req.get("unsupported"):
             return la.error_payload(req["request_id"])
+        try:
+            refused = self._live_refusal(job, req)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            refused = None
+        if refused is not None:
+            if log_path is not None:
+                try:
+                    with open(log_path, "a", encoding="utf-8", newline="\n") as f:
+                        f.write(json.dumps({"t": core.now_iso(), "tool": req.get("tool"), "outcome": "ledger",
+                                            "input": req.get("input")}, ensure_ascii=False) + "\n")
+                except OSError:
+                    pass
+            return refused
         broker = la.get(self.app, self.data)
         try:
             payload, outcome = broker.decide(job, self.persona_for(job), req, cancelled)
@@ -190,6 +217,63 @@ class JobManager:
             except OSError:
                 pass
         return payload
+
+    def _effects(self, job: dict, led: "E.Ledger", st: core.StreamState, run_no: int):
+        """Side effects seen in the stream: written before (tool_use) and after (tool_result) to effects.jsonl,
+        and, for a send / payment / delete, the user's own words that asked for it (consent.jsonl, LOG-ONLY)."""
+        calls, st.new_calls = st.new_calls, []
+        results, st.new_results = st.new_results, []
+        for c in calls:
+            kind = E.classify(c["name"], c["input"])
+            if kind is None:
+                continue
+            try:
+                led.before(c["name"], c["input"], kind, run=run_no, via="job", call=c["id"])
+                if kind in E.CONSENT_KINDS:
+                    led.log_consent(c["name"], c["input"], kind, self._user_words(job), run=run_no)
+            except OSError:
+                traceback.print_exc()
+        for r in results:
+            try:
+                led.after_call(r["id"], not r["is_error"], r.get("text", ""))
+            except OSError:
+                traceback.print_exc()
+
+    def _user_words(self, job: dict) -> list:
+        """The user's own words for a job, oldest first: the brief (as Merope wrote it) and what they told her."""
+        j = self.store.get(job["id"]) or job
+        words = [("brief", j.get("task") or "")]
+        words += [("user", t) for t in j.get("user_notes") or []]
+        return words
+
+    def _live_refusal(self, job: dict, req: dict) -> dict | None:
+        """A send / post / payment / delete whose exact call already went out (or may have) is refused before the
+        card: done -> denied; unknown -> the user says whether it went out (Nod: never replay an uncertain one)."""
+        from . import live_approval as la
+        tool, inp = req.get("tool") or "", req.get("input") or {}
+        if E.classify(tool, inp) is None:
+            return None
+        led = E.for_job(job)
+        ref = led.refusal(tool, inp) if led is not None else None
+        if ref is None:
+            return None
+        status, text = ref
+        if status == "done":
+            return la.deny_payload(req["request_id"], text)
+        what = E.describe(tool, inp)
+        try:
+            v = self.app.consent(f"{self.persona_for(job)['name']} wants to do this again",
+                                 f"{what}\n\nAn earlier try was cut off, so I don't know if it went out. Check first "
+                                 "(the sent folder, the chat). Do it again only if it did NOT go out.",
+                                 allow_label="Do it again", can_always=False)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            v = "deny"
+        if v in ("allow", "always"):
+            led.resolve(E.key(tool, inp), False, by="user")
+            return la.allow_payload(req["request_id"], inp)
+        led.resolve(E.key(tool, inp), True, by="user")
+        return la.deny_payload(req["request_id"], "The user says it already went out: " + text)
 
     def commands_on(self) -> bool:
         """Bash for jobs: jobs.allow_commands when the user set it; else on in auto/full (Claude Code's auto-mode
@@ -673,6 +757,8 @@ class JobManager:
             job = self.store.update(job["id"], kind="task", agent="self", agent_source="user") or job
         else:
             job = self.assign_agent(job["id"], task, agent) or job
+        dw = PF.criterion(task, kind)       # "done when", from the brief; the sister's own DONE_WHEN replaces it
+        job = self.store.update(job["id"], done_when=dw["text"], proof_kind=dw["kind"], done_when_by="merope") or job
         folder = Path(job["folder"])
         (folder / "output").mkdir(parents=True, exist_ok=True)
         (folder / ".merope").mkdir(exist_ok=True)
@@ -719,6 +805,14 @@ class JobManager:
         job = self.store.get(jid)
         if not job:
             return f"error: no job {jid}"
+        if job.get("effects_ask") and job.get("state") == "NeedsYou":   # "did it go out?" before a retry
+            went = not _NO_RE.match(str(text or "").strip())
+            led = E.for_job(job)
+            if led is not None:
+                led.resolve_unknown(went, by="user")
+            self.store.update(jid, effects_ask=False, state="Failed", ask="",
+                              user_notes=((job.get("user_notes") or []) + [text[:500]])[-6:])
+            return self.retry(jid)
         if not job.get("session_id"):
             return "error: this job has no session to continue yet"
         if jid in self.running:
@@ -763,16 +857,35 @@ class JobManager:
         going = job["state"] == "NeedsYou" and bool(job.get("keep_going"))
         if job["state"] == "NeedsYou" and not going:
             return "error: the job is waiting for your answer; send it with answer_job"
-        if job["state"] not in ("Failed", "Stopped", "NeedsYou"):
+        if job["state"] not in ("Failed", "Stopped", "NeedsYou", "Check"):
             return "error: only a failed or stopped job can be retried"
+        led = E.for_job(job)
+        if led is not None:
+            led.close_run("Merope stopped before the result came back")
+            unsure = led.unknown()
+            if unsure:      # Nod: an uncertain outside action is never replayed; the user says what happened
+                what = unsure[0]["what"] + (f" (and {len(unsure) - 1} more)" if len(unsure) > 1 else "")
+                ask = (f"Before I retry '{job['title']}': it was cut off while doing this, so I don't know if it went "
+                       f"out: {what}. Did it go out?")
+                self._set(jid, state="NeedsYou", ask=ask, effects_ask=True, keep_going=False,
+                          detail=f"Needs you: {ask}")
+                if not self.announce(ask, job, "question"):
+                    self.app.earcon("needs-decision")
+                return f"ok: asked the user first whether this went out: {what}"
         if job.get("session_id"):
-            prompt = core.KEEP_GOING_PROMPT if going else core.RETRY_PROMPT
+            if job["state"] == "Check":
+                prompt = core.CHECK_PROMPT.format(reason=job.get("check_reason") or "no proof")
+            else:
+                prompt = core.KEEP_GOING_PROMPT if going else core.RETRY_PROMPT
         else:
             prompt = job["task"]
+        ledger_text = led.retry_text() if led is not None else ""
+        if ledger_text:
+            prompt += "\n\n" + ledger_text
         with self.lock:
             self.pending[jid] = prompt
         self._set(jid, state="Queued", ask="", error="", keep_going=False, retryable=False, stop_reason="",
-                  detail="Keeping going" if going else "Retrying")
+                  check_reason="", alarm="", detail="Keeping going" if going else "Retrying")
         self.app.log("sys", f"Job {'keeps going' if going else 'retried'}: {job['title']}")
         self.pump()
         return f"ok: {'keeping going with' if going else 'retrying'} '{job['title']}'"
@@ -784,6 +897,27 @@ class JobManager:
         if not (job["state"] == "NeedsYou" and job.get("keep_going")):
             return "error: this job isn't waiting for a keep-going OK"
         return self.retry(jid)
+
+    def accept(self, jid: str) -> str:
+        """The user looked at a "Needs a look" job and says it is done: Done, with that as the proof."""
+        job = self.store.get(jid)
+        if not job:
+            return f"error: no job {jid}"
+        if job["state"] != "Check":
+            return "error: only a job that needs a look can be marked done"
+        ev = ((job.get("evidence") or "") + "\nchecked by the user").strip()
+        self._set(jid, state="Done", evidence=ev, check_reason="", detail=job.get("summary") or "Done")
+        return f"ok: '{job['title']}' is marked done"
+
+    def pause_routine(self, rid) -> str:
+        r = next((x for x in self.routines if rid and x.get("id") == rid), None)
+        if r is None:
+            return "error: that routine is gone"
+        r["enabled"] = False
+        r["paused_reason"] = "paused from its failure notice"
+        self.save_cfg()
+        self.changed()
+        return f"ok: paused the routine '{r['title']}'"
 
     def archive(self, jid: str):
         job = self.store.get(jid)
@@ -846,6 +980,7 @@ class JobManager:
         meta = folder / ".merope"
         meta.mkdir(exist_ok=True)
         tools, mcp_path, env_extra, skipped = self.plan(job)
+        env_extra = {**(env_extra or {}), E.ENV_DIR: str(folder)}   # Merope's own connectors write the job's ledger
         resume = job.get("session_id")
         if job.get("kind") == "task":
             first = prompt if resume else (f"{prompt}\n\n(Scratch folder: {folder}. The user's home folder: "
@@ -868,11 +1003,13 @@ class JobManager:
             self.announce(f"I'm on '{job['title']}'.", job)
         err_f = open(meta / f"stderr-{n}.txt", "w", encoding="utf-8", errors="replace")
         log_f = open(meta / f"stream-{n}.jsonl", "w", encoding="utf-8", errors="replace")
-        p = subprocess.Popen(cmd, cwd=folder, stdin=subprocess.PIPE if live else subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=err_f,
-                             text=True, encoding="utf-8", errors="replace", env=core.clean_env(env_extra),
-                             creationflags=CREATE_NO_WINDOW | NEW_GROUP,
-                             **({} if sys.platform == "win32" else {"start_new_session": True}))
+        p = self._box_spawn(job, cmd, folder, live, err_f)     # merope/boxes: None = run here, as always
+        if p is None:
+            p = subprocess.Popen(cmd, cwd=folder, stdin=subprocess.PIPE if live else subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=err_f,
+                                 text=True, encoding="utf-8", errors="replace", env=core.clean_env(env_extra),
+                                 creationflags=CREATE_NO_WINDOW | NEW_GROUP,
+                                 **({} if sys.platform == "win32" else {"start_new_session": True}))
         with self.lock:
             self.procs[jid] = p
             if jid in self.stopping:
@@ -893,6 +1030,7 @@ class JobManager:
                     return
         threading.Thread(target=watch, daemon=True, name=f"watch-{jid}").start()
         st = core.StreamState()
+        led = E.Ledger(folder)
         try:
             for line in p.stdout:
                 wd.beat()
@@ -907,6 +1045,11 @@ class JobManager:
                     _send(p, json.dumps(payload, ensure_ascii=False))
                     continue
                 msg = st.feed(line)
+                if st.new_calls or st.new_results:
+                    self._effects(job, led, st, n)
+                if st.done_when and job.get("done_when_by") != "sister":
+                    job = self._set(jid, force=False, done_when=st.done_when, done_when_by="sister",
+                                    proof_kind=PF.kind_of(st.done_when, job.get("proof_kind") or "answer")) or job
                 if live and st.done:
                     _close_stdin(p)                   # the turn is over: let the CLI exit
                 if st.session_id and st.session_id != job.get("session_id"):
@@ -922,6 +1065,12 @@ class JobManager:
             done.set()
             log_f.close()
             err_f.close()
+            try:
+                if st.new_calls or st.new_results:
+                    self._effects(job, led, st, n)
+                led.close_run()        # a call with no result back: outcome unknown, never replayed blindly
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
         if pmode == "auto" and st.permission_mode and st.permission_mode != "auto":
             # Claude Code starts in manual mode when auto mode isn't available (old model, plan, org switch)
             print(f"[jobs] {jid}: asked for auto mode, the CLI ran in {st.permission_mode}", flush=True)
@@ -930,7 +1079,27 @@ class JobManager:
                                     "that need approval were skipped. Try the Sonnet or Opus model for jobs.")
             except Exception:  # noqa: BLE001
                 pass
-        return self._finish(jid, p, st, meta / f"stderr-{n}.txt")
+        out = self._finish(jid, p, st, meta / f"stderr-{n}.txt")
+        if getattr(p, "remote", False):
+            out = self._box_after(jid, p) or out
+        return out
+
+    # ------------------------------------------------------------------------------------------ boxes (merope/boxes)
+    def _box_spawn(self, job, cmd, folder, live, err_f):
+        """A run on one of the sisters' own computers (a paired Linux box), or None to run on this PC."""
+        try:
+            from . import boxes
+        except Exception:  # noqa: BLE001
+            return None
+        return boxes.spawn(self, job, cmd, folder=folder, live=live, stderr=err_f)
+
+    def _box_after(self, jid, p):
+        try:
+            from . import boxes
+            boxes.after_run(self, jid, p)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+        return self.store.get(jid)
 
     def _finish(self, jid, p, st: core.StreamState, err_path: Path) -> dict:
         ok = st.done and not st.is_error and jid not in self.stopping
@@ -952,6 +1121,7 @@ class JobManager:
             self.app.log("sys", f"Job '{title}': {err}")
             if not self.announce("It made no progress, so I stopped it. You can retry it from Jobs.", job, "error"):
                 self.app.earcon("error")
+            self._alarm_for(job, err)
             self._routine_done(job, False)
             return self.store.get(jid)
         if reason == "limit":
@@ -968,6 +1138,7 @@ class JobManager:
             self._set(jid, state="Failed", error=err, detail=err, retryable=True, stop_reason="limit")
             self.app.earcon("error")
             self.app.log("sys", f"Job '{title}': {err}")
+            self._alarm_for(job, err)
             self._routine_done(job, False)
             return self.store.get(jid)
         if st.is_error or not st.done:
@@ -980,8 +1151,9 @@ class JobManager:
                 err = err or f"claude exited {p.returncode}"
             from . import errors
             errors.log("MER-E0402", f"job {jid}: {err[:200]}", prefix="[jobs]")
+            akey = self._alarm_for(job, err)
             self._set(jid, state="Failed", error=err, detail=f"Failed: {err[:100]}", retryable=True,
-                      stop_reason="error")
+                      stop_reason="error", alarm=akey or "")
             self.app.log("sys", f"Job failed: {title}: {err[:300]}")
             if not self.announce("It didn't finish. You can retry it from Jobs.", job, "error"):
                 self.app.earcon("error")
@@ -1018,22 +1190,97 @@ class JobManager:
             self._routine_done(job, True)
             return self.store.get(jid)
         else:
-            evidence = fin.get("evidence") or ""
-            unproven = job.get("kind") == "task" and not evidence
+            v = self._verify(jid, fin)
+            if not v.ok:             # the sister says done; Merope couldn't confirm it: "Needs a look", never Done
+                ev = v.lines()
+                self._set(jid, state="Check", ask="", summary=fin["summary"], answer=fin["answer"],
+                          check_reason=v.reason, evidence=ev, proof={"ok": False, "items": v.evidence[:20]},
+                          detail=f"{PF.LABEL}: {v.reason}"[:300], retryable=True)
+                self.app.log("sys", f"Job needs a look: {title}: {v.reason}\nHer summary: {fin['summary']}")
+                if not self.announce(f"I'm not sure '{title}' is done: {v.reason}.", job, "error"):
+                    self.app.earcon("error")
+                failed = v.reason.startswith("Her own summary")
+                self._routine_done(job, False if failed else None)
+                if failed and job.get("routine_id"):
+                    self._routine_alarm(job, v.reason)
+                self._routine_note(job, fin)
+                self._routine_result(job)
+                if fin["routine"] and not job.get("routine_id"):
+                    threading.Thread(target=self.offer_routine, args=(fin["routine"], title), daemon=True).start()
+                return self.store.get(jid)
+            evidence = v.lines()
             self._set(jid, state="Done", ask="", summary=fin["summary"], answer=fin["answer"],
-                      detail=fin["summary"] + (" (no evidence reported: not checked)" if unproven else ""),
-                      evidence=evidence or ("none reported" if unproven else ""))
+                      detail=fin["summary"], evidence=evidence, check_reason="",
+                      proof={"ok": True, "items": v.evidence[:20]})
             self.app.log("sys", f"Job done: {title}: {fin['summary']}" + (f"\n{fin['answer']}" if fin["answer"] else "")
-                         + (f"\nEvidence: {evidence}" if evidence else "\nEvidence: none reported" if unproven else ""))
+                         + f"\nEvidence: {evidence}")
             if not self.announce(fin["summary"] or "It's done.", job, "result"):
                 self.app.earcon("agent-done")   # finished; the result is spoken at the next quiet moment
             self._routine_done(job, True)
+            self._clear_account_alarms()
             self._skill_review(self.store.get(jid) or job, st, fin)
             self._routine_note(job, fin)
             self._routine_result(job)
         if fin["routine"] and not job.get("routine_id"):   # routines don't make routines (Hermes' guard)
             threading.Thread(target=self.offer_routine, args=(fin["routine"], title), daemon=True).start()
         return self.store.get(jid)
+
+    def _verify(self, jid: str, fin: dict) -> "PF.Verdict":
+        """The local check of a finished job's claimed evidence against its "done when" (merope/proof.py)."""
+        job = self.store.get(jid) or {}
+        folder = Path(job.get("folder") or self.data / jid)
+        dw = {"text": job.get("done_when") or "", "kind": job.get("proof_kind") or ""}
+        if fin.get("done_when") and job.get("done_when_by") != "sister":
+            dw = {"text": fin["done_when"], "kind": PF.kind_of(fin["done_when"], dw["kind"] or "answer")}
+            self.store.update(jid, done_when=dw["text"], proof_kind=dw["kind"], done_when_by="sister")
+        if not dw["kind"]:
+            dw = PF.criterion(job.get("task") or "", job.get("kind") or "job")
+        roots = [str(Path.home())] + list(job.get("add_dirs") or []) if job.get("kind") == "task" else \
+            list(job.get("add_dirs") or [])
+        try:
+            return PF.verify(fin, folder, done_when=dw, ledger=E.Ledger(folder), roots=roots,
+                             task=job.get("task") or "", job_kind=job.get("kind") or "job")
+        except Exception as e:  # noqa: BLE001 - a broken check never turns into a silent Done
+            traceback.print_exc()
+            return PF.Verdict(ok=False, reason=f"Merope's check broke ({type(e).__name__})")
+
+    def _alarm_for(self, job: dict, err: str) -> str | None:
+        """A failure only the user can fix (signed out, out of credits), or any failed routine run: one loud
+        notice with a Fix (merope/loud.py). -> the notice's key, or None."""
+        why = loud.classify(err)
+        try:
+            if why == "signed_out":
+                a = self.alarms.raise_("signed_out", "Claude Code is signed out",
+                                       f"'{job.get('title')}' stopped because Claude Code isn't signed in. Sign in, "
+                                       "then retry it.", "sign_in", key="signed_out", job_id=job.get("id"))
+                return a["key"]
+            if why == "credits":
+                a = self.alarms.raise_("credits", "Claude is out of usage",
+                                       f"'{job.get('title')}' stopped: {err[:160]}. Retry when the limit resets.",
+                                       "retry", key="credits", job_id=job.get("id"))
+                return a["key"]
+            if job.get("routine_id"):
+                return self._routine_alarm(job, err)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+        return None
+
+    def _clear_account_alarms(self):
+        """A job finished fine: Claude Code is signed in and has usage again."""
+        try:
+            self.alarms.clear(kind="signed_out")
+            self.alarms.clear(kind="credits")
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+
+    def _routine_alarm(self, job: dict, reason: str) -> str | None:
+        rid = job.get("routine_id")
+        r = next((x for x in self.routines if x.get("id") == rid), None)
+        if r is None:
+            return None
+        a = self.alarms.raise_("routine", f"Routine '{r.get('title')}' didn't work", str(reason)[:300], "retry",
+                               key=f"routine:{rid}", job_id=job.get("id"), routine_id=rid)
+        return a["key"]
 
     # ------------------------------------------------------------------------------------------ routines
     def add_routine(self, req: dict, approved: bool) -> dict:
@@ -1070,11 +1317,23 @@ class JobManager:
         rid = job.get("routine_id")
         if not rid or ok is None:
             return
+        if ok:
+            try:
+                self.alarms.clear(routine_id=rid)
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
         for r in self.routines:
             if r.get("id") == rid:
                 if core.record_outcome(r, ok):
                     self.app.log("sys", f"Routine '{r['title']}' {r['paused_reason']}.")
                     self.announce(f"I paused the routine '{r['title']}' after {core.MAX_FAILURES} failed runs.")
+                    try:
+                        self.alarms.raise_("routine", f"Routine '{r['title']}' is paused",
+                                           f"It failed {core.MAX_FAILURES} times in a row. Resume it once the cause "
+                                           "is fixed.", "resume", key=f"routine-paused:{rid}", job_id=job.get("id"),
+                                           routine_id=rid)
+                    except Exception:  # noqa: BLE001
+                        traceback.print_exc()
                 self.save_cfg()
                 self.changed()
                 return
@@ -1156,10 +1415,16 @@ class JobManager:
                 r["watch_error"] = f"couldn't look at it {errs} times: {st.get('error', '')}"[:200]
                 self.save_cfg()
                 self.changed()
+            if errs >= W.ERRORS_TO_REPORT:     # one loud notice, repeats only count up (merope/loud.py)
+                self.alarms.raise_("watch", f"The watch '{r.get('title')}' keeps failing",
+                                   f"I couldn't look at it {errs} times: {st.get('error', '')}"[:300], "pause",
+                                   key=f"watch:{r['id']}", routine_id=r["id"])
             elif not errs and r.get("watch_error"):
                 r.pop("watch_error", None)
                 self.save_cfg()
                 self.changed()
+            if not errs:
+                self.alarms.clear(key=f"watch:{r['id']}")
             if not fired:
                 return None
             wake, why = W.gate(self.app.complete, w, what) if w.get("only_if") else (True, "")
@@ -1352,9 +1617,14 @@ class JobManager:
             self.mark_seen(jid)
             parts = [f"{j['id']} '{j['title']}': {j['state']}", f"agent: {self.persona_for(j)['name']}",
                      f"task: {j['task'][:300]}"]
+            if j.get("done_when"):
+                parts.append(f"done when: {j['done_when'][:300]}")
             for k in ("detail", "summary", "evidence", "answer", "ask", "error"):
                 if j.get(k) and not (k == "detail" and j[k] == j.get("summary")):
                     parts.append(f"{k}: {j[k][:600]}")
+            if j["state"] == "Check":
+                parts.append(f"needs a look: {j.get('check_reason') or 'not confirmed'} (NOT done: retry_job "
+                             "re-checks it, or the user confirms it themselves)")
             if j.get("keep_going") and j["state"] == "NeedsYou":
                 parts.append("waiting for: an OK to keep going (retry_job continues it)")
             elif j.get("retryable") and j["state"] in ("Failed", "Stopped"):
@@ -1398,6 +1668,9 @@ def _close_stdin(p):
 
 def _kill(p: subprocess.Popen):
     if p.poll() is not None:
+        return
+    if getattr(p, "remote", False):   # a run on a box (merope/boxes): the box stops it
+        p.kill()
         return
     if sys.platform != "win32":   # the job runs in its own session: end its whole process group
         import signal
@@ -1740,12 +2013,17 @@ def job_messages(job: dict, limit: int = 6) -> list:
     return out[-limit:]
 
 
+_NO_RE = re.compile(r"(?i)^(no\b|nope|it didn'?t|it did not|didn'?t|not sent|لا)")
+
+
 def answer_choices(job: dict) -> list:
     """Answer chips for a NeedsYou job: Keep going on a time-limit ask, Yes/No on a yes-or-no question."""
     if job.get("state") != "NeedsYou":
         return []
     if job.get("keep_going"):
         return [KEEP_GOING]
+    if job.get("effects_ask"):
+        return ["It went out", "It didn't go out"]
     ask = str(job.get("ask") or "").strip()
     if ask.endswith("?") and _YES_NO.match(ask) and " or " not in ask:
         return ["Yes", "No"]

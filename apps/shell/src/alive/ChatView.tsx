@@ -101,7 +101,8 @@ export function ChatView() {
   const who = resolveSister(s.sister);
   return (
     <MeropeRuntime s={s} store={store}>
-      <div className="flex h-full justify-center bg-[#09090B]">
+      {/* The window is frameless and transparent: the card is the window. */}
+      <div className="alive-card flex h-full justify-center overflow-hidden rounded-[16px] bg-[#09090B]">
         <ThreadPrimitive.Root className="flex h-full w-full max-w-[512px] flex-col">
           <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/[0.06] px-4">
             <FaceSlot box={28} state={s.state} sister={s.sister} signals={store.signals} beat={s.word} />
@@ -112,7 +113,7 @@ export function ChatView() {
               </div>
             </div>
           </header>
-          <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-5 pb-4">
+          <ThreadPrimitive.Viewport className="thin-scroll flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pt-5 pb-4">
             <ThreadPrimitive.Empty>
               <div className="m-auto text-center text-[13px] text-mist/50">Ask anything, or drop a file</div>
             </ThreadPrimitive.Empty>

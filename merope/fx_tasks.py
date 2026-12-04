@@ -38,7 +38,7 @@ DONE_C = "#5BE38A"
 FAIL_C = "#FF7A66"
 ASK_C = brand.GOLD
 T_IN = 0.28           # a row slides in
-HOLD = {"Done": 30.0, "Stopped": 10.0, "Failed": 60.0}   # a finished row stays this long (recent sisters)
+HOLD = {"Done": 30.0, "Stopped": 10.0, "Failed": 60.0, "Check": 60.0}   # a finished row stays this long (recent sisters)
 T_OUT = 0.45
 PANEL_MSGS = 6        # messages shown in the chat panel
 
@@ -81,7 +81,7 @@ AGENT_COLORS = {
 }
 
 STATUS_TEXT = {"Working": "On it", "Queued": "Up next", "NeedsYou": "Waiting for you", "Done": "Done",
-               "Failed": "Didn't finish", "Stopped": "Stopped"}
+               "Check": "Needs a look", "Failed": "Didn't finish", "Stopped": "Stopped"}
 
 
 def current_step(c: dict) -> str:
@@ -307,7 +307,7 @@ class TaskRail(QWidget):
         p.drawEllipse(QPointF(r.left() + PAD + DOT_R, cy), DOT_R, DOT_R)
         x = r.left() + PAD + 2 * DOT_R + 8
         right = r.right() - PAD
-        status = STATUS_TEXT.get(st, "") if st in ("NeedsYou", "Done", "Failed", "Stopped") else ""
+        status = STATUS_TEXT.get(st, "") if st in ("NeedsYou", "Done", "Check", "Failed", "Stopped") else ""
         if status:
             sw = self.fm_chip.horizontalAdvance(status)
             p.setFont(self.f_chip)

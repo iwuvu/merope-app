@@ -34,7 +34,7 @@ from typing import Any
 
 from .config import ROOT
 
-VIEWS = ("island", "ask", "chat", "voice")
+VIEWS = ("island", "ask", "chat", "voice", "box")
 READY_TIMEOUT_S = 25.0
 SERVER_TIMEOUT_S = 20.0
 STOP_WAIT_S = 3.0
@@ -303,15 +303,11 @@ class WebShell:
             pass
 
     def note_state(self, state: str = "", **_):
-        """The voice orb: shown while she listens or speaks, hidden a moment after."""
-        if not self.live or not ((self.app.cfg.get("shell") or {}).get("voice_window", True)):
+        """The owner removed the pop-up voice orb (2026-12-04): it never opens by itself; if it is open, it closes when
+        she goes idle."""
+        if not self.live:
             return
-        if state in ("listening", "speaking"):
-            if self._voice_timer is not None:
-                self._voice_timer.cancel()
-                self._voice_timer = None
-            self.show("voice")
-        elif state == "idle" and "voice" in self.visible and self._voice_timer is None:
+        if state == "idle" and "voice" in self.visible and self._voice_timer is None:
             t = threading.Timer(VOICE_HIDE_S, self._voice_done)
             t.daemon = True
             self._voice_timer = t

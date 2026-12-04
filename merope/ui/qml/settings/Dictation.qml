@@ -3,11 +3,13 @@ import QtQuick.Layouts
 import ".."
 import "../components"
 
-// Settings > Dictation: clean-up pass, your own words (up to 50, sent to Whisper as vocabulary), language.
-// Config: dictation.cleanup, dictation.words, stt.language (shared with push-to-talk; null = detect).
+// Settings > Dictation: clean-up pass, field context, live transcript, learned corrections, your own words (up to
+// 200, newest first, sent to Whisper as vocabulary), language.
+// Config: dictation.cleanup, dictation.context, dictation.live, dictation.learn, dictation.words,
+// stt.language (shared with push-to-talk; null = detect).
 Page {
     id: page
-    readonly property int maxWords: 50
+    readonly property int maxWords: 200
     readonly property var words: { var w = (Config.revision, Config.get("dictation.words", [])); return w ? Array.from(w) : [] }
     readonly property string hotkey: (Merope.hotkeys, Merope.hotkey("dictation"))
     property string addError: ""
@@ -17,7 +19,7 @@ Page {
         var added = 0
         String(text).split(/[,;\n]/).map(s => s.trim()).filter(s => s.length > 0).forEach(s => {
             if (list.length >= page.maxWords) return
-            if (!list.some(x => x.toLowerCase() === s.toLowerCase())) { list.push(s.slice(0, 40)); added++ }
+            if (!list.some(x => x.toLowerCase() === s.toLowerCase())) { list.unshift(s.slice(0, 40)); added++ }
         })
         if (list.length >= page.maxWords && added === 0 && String(text).trim() !== "")
             page.addError = "That's the most it keeps: " + page.maxWords + " words."
@@ -62,6 +64,28 @@ Page {
                 checked: (Config.revision, Config.get("dictation.cleanup", true)) === true
                 onToggled: (on) => Config.set("dictation.cleanup", on)
             }
+            ToggleRow {
+                icon: "eye"
+                title: "Fit the text to where it goes"
+                subtitle: "Clean-up also sees the app, the site and a little of the text before your cursor, with emails and numbers hidden. Never password fields"
+                enabled: (Config.revision, Config.get("dictation.cleanup", true)) === true
+                checked: (Config.revision, Config.get("dictation.context", true)) === true
+                onToggled: (on) => Config.set("dictation.context", on)
+            }
+            ToggleRow {
+                icon: "chat"
+                title: "Show my words as I speak"
+                subtitle: "A small live transcript beside the cursor while you dictate. Runs on this computer"
+                checked: (Config.revision, Config.get("dictation.live", true)) === true
+                onToggled: (on) => Config.set("dictation.live", on)
+            }
+            ToggleRow {
+                icon: "memory"
+                title: "Learn from my fixes"
+                subtitle: "When you correct a word Merope typed, she remembers your spelling. Learned words appear below"
+                checked: (Config.revision, Config.get("dictation.learn", true)) === true
+                onToggled: (on) => Config.set("dictation.learn", on)
+            }
             SettingRow {
                 icon: "globe"
                 title: "Language"
@@ -82,7 +106,7 @@ Page {
 
         Group {
             title: "Your words"
-            footer: "Names, product words and jargon Merope should spell your way. " + page.words.length + " of " + page.maxWords + "."
+            footer: "Names, product words and jargon Merope should spell your way, newest first, with the ones she learned from your fixes. " + page.words.length + " of " + page.maxWords + "."
             Item {
                 width: parent.width
                 implicitHeight: col.implicitHeight + 28

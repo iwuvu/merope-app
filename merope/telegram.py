@@ -706,8 +706,12 @@ class Link:
             if old is None or old == st:
                 continue
             title = j.get("title") or "A task"
+            if j.get("alarm") and st in ("Failed", "Error"):
+                continue           # its loud notice (merope/loud.py) already went to the phone, with the fix
             if st == "Done":
                 self.notify(f"✅ Done: {title}\n{(j.get('detail') or '')[:600]}".strip())
+            elif st == "Check":
+                self.notify(f"🔎 {title} needs a look: {(j.get('check_reason') or j.get('detail') or '')[:500]}")
             elif st == "NeedsYou":
                 self.notify(f"🙋 {title} needs you:\n{(j.get('detail') or '')[:600]}\nReply here with your answer.")
             elif st in ("Failed", "Error"):

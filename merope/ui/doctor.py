@@ -31,9 +31,10 @@ MAC_PANES = {
     "screen_recording": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
     "input": "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
     "microphone": "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+    "automation": "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
 }
 MAC_PERMISSION_NAMES = {"accessibility": "Accessibility", "screen_recording": "Screen Recording",
-                        "input": "Input Monitoring"}
+                        "input": "Input Monitoring", "microphone": "Microphone", "automation": "Automation"}
 
 
 # ================================================================================================ helpers (fakeable)
@@ -282,8 +283,107 @@ def check_mac_permissions(app):
     if not missing:
         return _ok("Accessibility, Screen Recording and Input Monitoring are allowed")
     names = " and ".join(MAC_PERMISSION_NAMES[k] for k in missing)
-    return _fail(f"Merope needs {names}. Allow Python there, then restart Merope", f"mac_{missing[0]}",
+    return _fail(f"Merope needs {names}. Allow Merope there, then restart Merope", f"mac_{missing[0]}",
                  f"Open {MAC_PERMISSION_NAMES[missing[0]]}")
+
+
+def mac_probe(sck: bool = False) -> dict:
+    """Merope.app's host answering for her own identity (mac_screen_perm.probe; tests replace it)."""
+    from .. import mac_screen_perm
+    return mac_screen_perm.probe(sck=sck)
+
+
+def mac_mic_status():
+    """True / False / None (firstrun.mic_status on macOS; tests replace it)."""
+    from ..firstrun import mic_status
+    return mic_status("darwin")
+
+
+def mac_mode() -> str:
+    """"embedded" / "child" (inside Merope.app: listed as Merope) or "python" (a bare Python; tests replace it)."""
+    from .. import mac_identity
+    return mac_identity.mode()
+
+
+def _as_who() -> str:
+    return " (she is running as a bare Python, so macOS lists her as Python: open her from Merope.app)" \
+        if mac_mode() == "python" else ""
+
+
+def check_mac_microphone(app):
+    """macOS Microphone for Merope (AVCaptureDevice, asked of her own identity)."""
+    if not IS_MAC:
+        return _skip("Only needed on macOS")
+    st = mac_mic_status()
+    if st is None:
+        st = {"granted": True, "denied": False, "restricted": False}.get(mac_probe().get("microphone"))
+    if st:
+        return _ok("Merope can use the microphone")
+    if st is None:
+        return _fail("macOS hasn't asked yet: Allow, then click Allow in its box", "mac_microphone", "Allow",
+                     state="warn")
+    return _fail("Microphone is off for Merope" + _as_who(), "mac_microphone", "Open Microphone")
+
+
+def check_mac_screen(app):
+    """Screen Recording: preflight, then the SCShareableContent probe (mac_screen_perm). Without it every
+    screenshot is wallpaper only, so she says so instead of describing it."""
+    if not IS_MAC:
+        return _skip("Only needed on macOS")
+    try:
+        have = mac_permissions()
+    except Exception as e:  # noqa: BLE001
+        return _fail(f"Couldn't read the permission ({str(e)[:80]})")
+    if have.get("screen_recording"):
+        return _ok("Merope can see your screen")
+    if mac_probe(sck=True).get("screen_shareable") is True:   # on for Merope, but not yet for this run
+        return _fail("Allowed in System Settings: Quit & Reopen so she can use it", "mac_reopen", "Quit & Reopen",
+                     state="warn")
+    return _fail("Screen Recording is off: she'd only see your wallpaper. Switch Merope on in Screen & System Audio "
+                 "Recording, then Quit & Reopen" + _as_who(), "mac_screen_recording", "Allow")
+
+
+def check_mac_accessibility(app):
+    if not IS_MAC:
+        return _skip("Only needed on macOS")
+    try:
+        have = mac_permissions()
+    except Exception as e:  # noqa: BLE001
+        return _fail(f"Couldn't read the permission ({str(e)[:80]})")
+    if have.get("accessibility"):
+        return _ok("Merope can click, type and read buttons for you")
+    return _fail("Accessibility is off: she can't click or type in other apps" + _as_who(), "mac_accessibility",
+                 "Allow")
+
+
+def check_mac_automation(app):
+    """Apple Events to System Events (AppleScript / JXA, her most direct way to drive apps)."""
+    if not IS_MAC:
+        return _skip("Only needed on macOS")
+    st = mac_probe().get("automation")
+    if st == "granted":
+        return _ok("Merope can control apps with Apple Events")
+    if st == "denied":
+        return _fail("Automation is off for Merope: switch System Events on under Merope", "mac_automation",
+                     "Open Automation")
+    if st == "ask":
+        return _fail("macOS hasn't asked yet: Allow, then click OK in its box", "mac_automation", "Allow",
+                     state="warn")
+    return _fail("Not checked yet (System Events isn't running): Allow asks macOS now", "mac_automation", "Allow",
+                 state="warn")
+
+
+def check_mac_input(app):
+    if not IS_MAC:
+        return _skip("Only needed on macOS")
+    try:
+        have = mac_permissions()
+    except Exception as e:  # noqa: BLE001
+        return _fail(f"Couldn't read the permission ({str(e)[:80]})")
+    if have.get("input"):
+        return _ok("Your talk key works in every app")
+    return _fail("Input Monitoring is off: the talk key only works inside Merope" + _as_who(), "mac_input",
+                 "Allow")
 
 
 def check_apppage(app):
@@ -318,9 +418,15 @@ CHECKS = [  # (id, title, subtitle, fn)
     ("apppage", "App pages", "Can I work inside WhatsApp, Teams or Discord's own page? (no restart)",
      check_apppage),
 ]
+MAC_CHECKS = [  # one row per macOS privacy grant, each with its own Fix button
+    ("mac_microphone", "Microphone", "So she can hear you", check_mac_microphone),
+    ("mac_screen", "Screen Recording", "So she can see what you ask about", check_mac_screen),
+    ("mac_accessibility", "Accessibility", "So she can click and type for you", check_mac_accessibility),
+    ("mac_automation", "Automation", "So she can control apps with Apple Events", check_mac_automation),
+    ("mac_input", "Input Monitoring", "So your talk key works in every app", check_mac_input),
+]
 if IS_MAC:
-    CHECKS.insert(0, ("mac_permissions", "macOS permissions", "Accessibility, Screen Recording, Input Monitoring",
-                      check_mac_permissions))
+    CHECKS[0:0] = MAC_CHECKS
 
 
 # ================================================================================================ fixes
@@ -382,16 +488,30 @@ def fix_mic_privacy(app, progress):
     return "Opened Windows microphone settings"
 
 
+MAC_ASK_ID = {"screen_recording": "screen"}   # doctor name -> mac_screen_perm name
+
+
 def _mac_pane(which):
+    """Fix: the system's own prompt the first time, the right Privacy page after that (mac_screen_perm)."""
     def go(app, progress):
-        try:
-            from .. import plat
-            plat.get().request_permissions()   # the system prompt, where macOS still shows one
-        except Exception:  # noqa: BLE001
-            pass
-        startfile(MAC_PANES[which])
-        return f"Opened {MAC_PERMISSION_NAMES[which]} in System Settings"
+        from .. import mac_screen_perm
+        what = MAC_ASK_ID.get(which, which)
+        name = MAC_PERMISSION_NAMES[which]
+        done = mac_screen_perm.ask_or_open(what, open_url=startfile)
+        if done == "asked":
+            return f"macOS asked about {name}: click Allow (or OK) in its box"
+        if which in ("screen_recording", "input"):
+            return f"Opened {name}: switch Merope on, then Quit & Reopen"
+        return f"Opened {name} in System Settings: switch Merope on"
     return go
+
+
+def fix_mac_reopen(app, progress):
+    from .. import mac_identity
+    progress(-1, "Reopening Merope…")
+    if mac_identity.quit_and_reopen(app):
+        return "Reopening Merope…"
+    return "Quit Merope, then open her again from Applications"
 
 
 def fix_restart_overlay(app, progress):
@@ -437,15 +557,30 @@ FIXES = {
     "mac_accessibility": _mac_pane("accessibility"),
     "mac_screen_recording": _mac_pane("screen_recording"),
     "mac_input": _mac_pane("input"),
+    "mac_microphone": _mac_pane("microphone"),
+    "mac_automation": _mac_pane("automation"),
+    "mac_reopen": fix_mac_reopen,
+    "open_boxes": _open_page("settings/boxes"),
 }
 # fixes that only open something (a page, a URL): the row says so, and the result stays until the next run
 OPEN_ONLY = {"get_ollama", "get_claude", "open_models", "open_shortcuts", "mic_privacy", "mac_accessibility",
-             "mac_screen_recording", "mac_input"}
+             "mac_screen_recording", "mac_input", "mac_microphone", "mac_automation", "mac_reopen", "open_boxes"}
 # checks that depend on another: re-run them too after a fix of the first
 DEPENDS = {"ollama": ["model_installed", "model_answers"], "model_installed": ["model_answers"],
            "api_key": ["model_answers"]}
 if IS_MAC:
-    DEPENDS["mac_permissions"] = ["hotkeys"]
+    DEPENDS["mac_input"] = ["hotkeys"]
+    DEPENDS["mac_microphone"] = ["microphone"]
+
+
+def _box_checks(app) -> list:
+    """One row per paired Linux box (merope/boxes, "agent computers"); none when no box is paired."""
+    try:
+        from .. import boxes
+        return boxes.doctor_checks(app)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        return []
 
 
 class Doctor:
@@ -454,7 +589,7 @@ class Doctor:
     def __init__(self, app, model: DictListModel, checks=None, fixes=None, on_change=None):
         self.app = app
         self.model = model
-        self.checks = list(checks if checks is not None else CHECKS)
+        self.checks = list(checks if checks is not None else CHECKS + _box_checks(app))
         self.fixes = dict(fixes if fixes is not None else FIXES)
         self.on_change = on_change or (lambda: None)
         self._running: set[str] = set()

@@ -76,6 +76,17 @@ export interface PaletteAction {
   params?: Record<string, unknown>;
   /** Shell-only extra search words (mock). */
   keywords?: string[];
+  /** v1.6.x feature actions (merope/palette_features.py): the feature key and the release that added it. */
+  feature?: string;
+  since?: string;
+  /** Human step words the halo pill shows while it runs (merope/step_words.py FEATURE_STEPS). */
+  step?: string;
+  /** Words sent to Merope when it runs (shown in the details drawer only). */
+  prompt?: string;
+  /** Needs the user's words: open the Ask bar with this text typed. */
+  prefill?: string;
+  /** The shell answers it itself (the Mac permission check). */
+  local?: boolean;
 }
 
 /** Result item of `preflight.run`. PENDING: not a $def in the schema yet. */
@@ -97,6 +108,8 @@ export type FaceStateName = FaceState;
 export const FACE_STATES: readonly FaceStateName[] = ["idle", "listening", "thinking", "speaking", "working", "waiting_for_you", "done", "error", "sleeping"];
 export type ApprovalVerdict = PApprovalAnswer["verdict"];
 export type { EApprovalClosed, EApprovalRequest, EChatMessage, EFaceState, FaceJob, PApprovalAnswer, PAskSend, PFaceHello };
+/** Agent computers (merope/boxes): the box view and the dock badge. */
+export type { BoxInfo, EBoxState } from "./gen";
 
 /** Action id the shell uses to send free text to Merope (PENDING well-known palette action). */
 export const PROMPT_SEND = "prompt.send";
@@ -110,6 +123,7 @@ export type ShellMethod =
   | "preflight.run"
   | "task.abort"
   | "ask.send"
+  | "view.show"
   | "approval.answer"
   | "face.hello";
 

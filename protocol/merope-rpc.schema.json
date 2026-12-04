@@ -354,7 +354,12 @@
             "record.stop",
             "approval.answer",
             "ask.send",
-            "face.hello"
+            "face.hello",
+            "view.show",
+            "box.list",
+            "box.screen",
+            "box.takeover",
+            "box.handoff_done"
           ]
         }
       },
@@ -884,6 +889,76 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "box.list"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.box.list"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "box.screen"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.box.screen"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "box.takeover"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.box.takeover"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "box.handoff_done"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/p.box.handoff_done"
+              }
+            }
+          }
         }
       ]
     },
@@ -907,7 +982,8 @@
             "face.state",
             "chat.message",
             "approval.request",
-            "approval.closed"
+            "approval.closed",
+            "box.state"
           ]
         }
       },
@@ -1174,6 +1250,25 @@
             "properties": {
               "params": {
                 "$ref": "#/$defs/e.approval.closed"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "box.state"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "params"
+            ],
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/e.box.state"
               }
             }
           }
@@ -2022,6 +2117,17 @@
             "failed",
             "stopped"
           ]
+        },
+        "where": {
+          "enum": [
+            "pc",
+            "linux"
+          ],
+          "description": "Which computer the sister works on: this PC or a paired Linux box (merope/boxes); absent = this PC."
+        },
+        "box": {
+          "type": "string",
+          "description": "The Linux box's name when where = linux."
         }
       },
       "additionalProperties": false
@@ -2076,6 +2182,16 @@
         "word": {
           "type": "string",
           "description": "The word being spoken now (TTS word timings)."
+        },
+        "mood": {
+          "enum": [
+            "calm",
+            "focused",
+            "pleased",
+            "apologetic",
+            "tired"
+          ],
+          "description": "Merope's small mood (merope/mood.py), from real events: success streaks, failures, corrections, the hour and quiet hours. The face may add a subtle variation; absent = the mood is switched off."
         },
         "jobs": {
           "type": "array",
@@ -2201,6 +2317,160 @@
       "type": "object",
       "description": "Shell -> orch: send the current face.state (and open approval cards) now.",
       "properties": {},
+      "additionalProperties": false
+    },
+    "BoxInfo": {
+      "type": "object",
+      "required": [
+        "name",
+        "kind",
+        "ready",
+        "detail"
+      ],
+      "description": "One paired Linux box (merope/boxes/registry.py status_all).",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "linux"
+          ]
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "detail": {
+          "type": "string",
+          "description": "One plain sentence: Ready, busy, or what is missing."
+        },
+        "parts": {
+          "type": "object"
+        },
+        "busy": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "use": {
+          "type": "boolean",
+          "description": "Agents may work on this box (Settings > Where agents work)."
+        },
+        "address": {
+          "type": "string"
+        },
+        "job": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The run the user would take over.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "sister": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "handoff": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "A sister asked the user to step in (guided.py card).",
+          "properties": {
+            "reason": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "paused": {
+          "type": "boolean",
+          "description": "The user took over: the sister is paused."
+        }
+      },
+      "additionalProperties": false
+    },
+    "e.box.state": {
+      "type": "object",
+      "required": [
+        "where",
+        "boxes"
+      ],
+      "description": "Orch -> shell: the paired boxes, on every change (the box view).",
+      "properties": {
+        "where": {
+          "enum": [
+            "auto",
+            "pc"
+          ]
+        },
+        "boxes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BoxInfo"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.box.list": {
+      "type": "object",
+      "description": "Shell -> orch: the same payload as box.state, now.",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "p.box.screen": {
+      "type": "object",
+      "required": [
+        "box"
+      ],
+      "description": "Shell -> orch: open the box screen relay (127.0.0.1) -> {box, port, password, path}; port 0 = not available.",
+      "properties": {
+        "box": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,23}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.box.takeover": {
+      "type": "object",
+      "required": [
+        "box",
+        "on"
+      ],
+      "description": "Shell -> orch: Take over (on: the sister pauses, input goes to the box) or Done (off).",
+      "properties": {
+        "box": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,23}$"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "p.box.handoff_done": {
+      "type": "object",
+      "description": "Shell -> orch: the user finished what the sister asked on the box (the hand-off card's Done).",
+      "properties": {
+        "box": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,23}$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
       "additionalProperties": false
     }
   }

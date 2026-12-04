@@ -118,6 +118,11 @@ export class AliveStore {
     await this.client.request("ask.send", { text: t });
   }
 
+  /** Open another view (the chat, the Ask bar) in its own window. */
+  async show(view: "island" | "ask" | "chat" | "voice") {
+    await this.client.request("view.show", { view }).catch(() => undefined);
+  }
+
   async answer(id: string, verdict: "allow_once" | "always" | "deny") {
     this.set(dropApproval(this.s, id));
     await this.client.request("approval.answer", { id, verdict });

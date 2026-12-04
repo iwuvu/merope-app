@@ -39,6 +39,9 @@
   },
   "dictation": {
     "cleanup": true,
+    "context": true,
+    "learn": true,
+    "live": true,
     "words": [],
     "consented": false
   },
@@ -111,6 +114,17 @@
     "enabled": false,
     "apps": {}
   },
+  "browser": {
+    "mode": "own",
+    "prefer": "",
+    "path": "",
+    "cursor": true,
+    "allow_sites": ["web.whatsapp.com", "mail.google.com"],
+    "extension": {
+      "enabled": false,
+      "port": 0
+    }
+  },
   "voice": {
     "barge_in": true,
     "barge_in_ms": 250,
@@ -135,5 +149,11 @@
     "your_name": "",
     "window_s": 150,
     "overlap_s": 30
+  },
+  "boxes": {
+    "where": "auto",
+    "kinds": ["research", "web", "writing", "shopping"],
+    "lease_s": 60,
+    "list": []
   }
 }

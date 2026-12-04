@@ -1,0 +1,8 @@
+[
+  {"jsonrpc": "2.0", "id": 1, "method": "box.list", "params": {}, "meta": {"trace_id": "b0x0000001", "ts": 1796342400.0}},
+  {"jsonrpc": "2.0", "method": "box.state", "params": {"where": "auto", "boxes": [{"name": "made-up-box", "kind": "linux", "ready": true, "detail": "Ready, busy with 1 job(s)", "parts": {"chrome": true, "vnc": true}, "busy": 1, "use": true, "address": "192.0.2.10", "job": {"id": "20261204-120000-ab12", "title": "Made-up fares", "sister": "research"}, "handoff": {"reason": "Sign in to your made-up airline"}, "paused": false}]}, "meta": {"trace_id": "b0x0000001", "ts": 1796342400.1}},
+  {"jsonrpc": "2.0", "id": 2, "method": "box.screen", "params": {"box": "made-up-box"}, "meta": {"trace_id": "b0x0000001", "ts": 1796342400.2}},
+  {"jsonrpc": "2.0", "id": 3, "method": "box.takeover", "params": {"box": "made-up-box", "on": true}, "meta": {"trace_id": "b0x0000001", "ts": 1796342400.3}},
+  {"jsonrpc": "2.0", "id": 4, "method": "box.handoff_done", "params": {"box": "made-up-box"}, "meta": {"trace_id": "b0x0000001", "ts": 1796342400.4}},
+  {"jsonrpc": "2.0", "method": "face.state", "params": {"state": "working", "sister": "research", "jobs": [{"id": "20261204-120000-ab12", "sister": "research", "title": "Made-up fares", "status": "working", "where": "linux", "box": "made-up-box"}]}, "meta": {"trace_id": "b0x0000001", "ts": 1796342400.5}}
+]

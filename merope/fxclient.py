@@ -40,7 +40,9 @@ class FxClient:
 
     @staticmethod
     def _popen_fx():
-        return subprocess.Popen([sys.executable, "-m", "merope.fx"], cwd=ROOT, stdin=subprocess.PIPE,
+        # on a Mac through Merope.app's host, so the overlay has her identity for macOS privacy (mac_identity)
+        from .mac_identity import python_cmd
+        return subprocess.Popen(python_cmd() + ["-m", "merope.fx"], cwd=ROOT, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
                                 errors="replace", creationflags=NO_WINDOW)
 
@@ -239,6 +241,10 @@ class FxClient:
     def cursor_say(self, text: str):
         """A short line beside the cursor (callers throttle: takeover.CursorTalk)."""
         self._send(op="cursor_say", text=str(text or "")[:40])
+
+    def dictation_live(self, text: str):
+        """Dictation's live transcript chip beside the cursor ("" fades it)."""
+        self._send(op="dictation_live", text=str(text or "")[-200:])
 
     def ptt(self, down: bool):
         self._send(op="ptt", down=bool(down))

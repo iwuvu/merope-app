@@ -38,7 +38,7 @@ Page {
         switch (s) {
         case "Queued": return "#2F7CF6"
         case "Working": case "Done": return "#1ACB4B"
-        case "NeedsYou": return Theme.gold
+        case "NeedsYou": case "Check": return Theme.gold
         case "Failed": return "#D9543D"
         default: return "#8A8FA8"
         }
@@ -651,6 +651,39 @@ Page {
                         text: page.sel.error || ""
                         actionText: page.sel.canRetry ? (page.sel.retryLabel || "Retry") : ""
                         onAction: page.jb.retry(pane.jid)
+                    }
+
+                    // not confirmed: the sister says done, Merope found no proof (merope/proof.py)
+                    Alert {
+                        visible: pane.st === "Check"
+                        tone: "warning"
+                        title: "Needs a look"
+                        text: (page.sel.checkReason || "") + "\nRetry re-checks it; if you checked it yourself, mark it done."
+                        actionText: page.sel.canRetry ? "Retry" : ""
+                        onAction: page.jb.retry(pane.jid)
+                    }
+                    GelButton {
+                        visible: !!page.sel.canAccept
+                        text: "It's done, I checked"
+                        small: true
+                        variant: "ghost"
+                        onClicked: page.jb.accept(pane.jid)
+                    }
+
+                    // done when + proof
+                    Column {
+                        visible: (page.sel.doneWhen || "") !== ""
+                        width: parent.width
+                        spacing: 6
+                        SectionLabel { text: "Done when" }
+                        BodyText { text: page.sel.doneWhen || "" }
+                    }
+                    Column {
+                        visible: (page.sel.evidence || "") !== ""
+                        width: parent.width
+                        spacing: 6
+                        SectionLabel { text: "Proof" }
+                        BodyText { text: page.sel.evidence || "" }
                     }
 
                     // results

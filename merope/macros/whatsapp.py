@@ -56,10 +56,11 @@ import re
 import unicodedata
 from pathlib import Path
 
+from .. import effects as E
 from .. import names as N
 from .. import permits as P
 from ..takeover import SHOW_ME
-from . import failed, finished, macro_consent, needs_you, result
+from . import failed, finished, macro_consent, needs_you, result, unsure_consent
 from .files import copy_to_clipboard, resolve_file
 
 NAME = "whatsapp"
@@ -881,11 +882,23 @@ def permit_args(title: str, text: str = "", path: str = "") -> dict:
 def approve(ctx, tool, pargs, chat_title, question, detail, pre_ok) -> tuple[bool, str]:
     """The consent at the commit point, bound to exactly this send: on yes a one-use permit (merope/permits.py) for
     the chat and the exact text/file. The same message already went to this chat a moment ago: ask, never resend
-    on an old reason."""
-    if pre_ok and P.spent(tool, pargs):
+    on an old reason. Merope stopped in the middle of this exact send before (effects ledger, outcome unknown):
+    ask, never resend on the old approval."""
+    led = E.voice_ledger()
+    unsure = E.voice_pending(led, tool, pargs) if led is not None else None
+    if unsure is not None:
+        pre_ok = ""
+        question = f"I may already have sent this to {chat_title}: I stopped before I could tell whether it went " \
+                   "out. Send it again?"
+    elif pre_ok and P.spent(tool, pargs):
         pre_ok = ""
         question = f"This exact message already went to {chat_title} a few minutes ago. Send it again?"
-    allowed, how = macro_consent(ctx, "send", question, detail, allow_label="Send", preapproved=pre_ok)
+    if unsure is not None:
+        allowed, how = unsure_consent(ctx, question, detail)
+    else:
+        allowed, how = macro_consent(ctx, "send", question, detail, allow_label="Send", preapproved=pre_ok)
+    if allowed and unsure is not None:
+        led.resolve(E.key(tool, pargs), False, "user: send again")
     try:
         if allowed:
             P.issue(tool, pargs)
@@ -906,7 +919,34 @@ def spend(ctx, tool, pargs) -> bool:
         ok = False
     if not ok:
         ctx.step("no approval for exactly this message (changed, used or expired); not sending")
+        return ok
+    k, why = E.voice_begin(tool, pargs, "send", via="whatsapp")      # the ledger: about to go out
+    if why:
+        P.refund(tool, pargs)
+        ctx.step(why)
+        return False
+    if k:
+        keys = getattr(ctx, "wa_effects", None)
+        if not isinstance(keys, list):
+            keys = ctx.wa_effects = []
+        keys.append(k)
     return ok
+
+
+def effect_end(ctx, ok, note: str = ""):
+    """Close the ledger rows this send opened (spend): ok True / False, or None (pressed Send, unconfirmed)."""
+    keys = getattr(ctx, "wa_effects", None)
+    if not isinstance(keys, list):
+        return
+    while keys:
+        E.voice_end(keys.pop(), ok, note)
+
+
+def _ledgered(ctx, r):
+    if isinstance(r, dict):
+        ok = True if r.get("ok") else (None if r.get("pressed_send") else False)
+        effect_end(ctx, ok, str(r.get("detail") or r.get("summary") or "")[:200])
+    return r
 
 
 # ----------------------------------------------------------------------------------- "link WhatsApp" nudge
@@ -1188,6 +1228,7 @@ def _api_send(ctx, args, kind: str):
     except Exception as e:  # noqa: BLE001
         ctx.step(f"linked WhatsApp couldn't send ({e}); trying WhatsApp on screen")
         P.refund(tool, pargs)       # not accepted by WhatsApp's server: the one approval is still unused
+        effect_end(ctx, False, f"linked WhatsApp refused it: {e}")
         ctx.wa_approved = (title, how, str(path) if kind == "file" else text)
         ctx.wa_api_note = f"linked WhatsApp failed ({str(e)[:120]}); used WhatsApp on screen"
         return None
@@ -1224,10 +1265,13 @@ def a_open_chat(ctx, args):
 
 
 def a_send_file(ctx, args):
-    r = _api_send(ctx, args, "file")
-    if r is not None:
-        return r
-    return _after_screen(ctx, _with_note(ctx, _persist(ctx, _screen_send_file, args)))
+    try:
+        r = _api_send(ctx, args, "file")
+        if r is not None:
+            return _ledgered(ctx, r)
+        return _ledgered(ctx, _after_screen(ctx, _with_note(ctx, _persist(ctx, _screen_send_file, args))))
+    finally:
+        effect_end(ctx, None, "the send stopped before its result came back")
 
 
 def _persist(ctx, flow, *a):
@@ -1400,13 +1444,15 @@ def a_send_text(ctx, args):
     text = str(args.get("text") or args.get("message") or "")
     if not text.strip():
         return failed("give the text to send")
-    r = _api_send(ctx, args, "text")
-    if r is not None:
-        return r
-    r = _page_send_text(ctx, args, text)
-    if r is not None:
-        return r
-    return _after_screen(ctx, _with_note(ctx, _persist(ctx, _screen_send_text, args, text)))
+    try:
+        r = _api_send(ctx, args, "text")
+        if r is None:
+            r = _page_send_text(ctx, args, text)
+        if r is None:
+            r = _after_screen(ctx, _with_note(ctx, _persist(ctx, _screen_send_text, args, text)))
+        return _ledgered(ctx, r)
+    finally:
+        effect_end(ctx, None, "the send stopped before its result came back")
 
 
 # ============================================================================== the app's own page (merope/apppage.py)

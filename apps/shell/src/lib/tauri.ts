@@ -4,8 +4,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 /** `island` / `ask` / `chat` / `voice` are the alive views (one Tauri window each, or `?view=` in a browser). */
-export type ViewName = "halo" | "pill" | "palette" | "onboarding" | "demo" | "island" | "ask" | "chat" | "voice";
-const VIEWS: ViewName[] = ["halo", "pill", "palette", "onboarding", "demo", "island", "ask", "chat", "voice"];
+export type ViewName = "halo" | "pill" | "palette" | "onboarding" | "demo" | "island" | "ask" | "chat" | "voice" | "box";
+const VIEWS: ViewName[] = ["halo", "pill", "palette", "onboarding", "demo", "island", "ask", "chat", "voice", "box"];
 
 /** The window that owns the Orchestrator connection and relays it to the others. */
 export const HUB_LABEL = "pill";

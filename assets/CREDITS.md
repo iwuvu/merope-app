@@ -33,3 +33,14 @@ Not shipped (reference only): Vercel ai-elements Persona `.riv` files (no licenc
 | @assistant-ui/react 0.15.38 (+ @assistant-ui/core, store, tap, assistant-stream, assistant-cloud) | MIT |
 | three 0.187.0, @react-three/fiber 9.8.2 | MIT |
 | zod, zustand, react-textarea-autosize, safe-content-frame (assistant-ui dependencies) | MIT |
+
+## Agent computers (installed on the user's Linux box, not bundled)
+
+| software | licence | how it is used |
+|---|---|---|
+| noVNC (novnc/noVNC) | MPL-2.0 | unmodified `vnc.html` from Ubuntu's `novnc` package, shown in the box view iframe through Merope's 127.0.0.1 relay |
+| websockify (novnc/websockify) | LGPL-3.0 | Ubuntu package; TLS WebSocket bridge to the box's VNC |
+| x11vnc | GPL-2.0 | Ubuntu package; shares the box's virtual screen on localhost |
+| Xvfb (X.Org) | MIT/X11 | Ubuntu package; the box's virtual screen |
+| Openbox | GPL-2.0 | Ubuntu package; window manager on the virtual screen |
+| Playwright MCP (microsoft/playwright-mcp) | Apache-2.0 | fetched by npx on the box; the sisters' browser tools there |

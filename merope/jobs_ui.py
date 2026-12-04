@@ -24,7 +24,7 @@ BROWSER_NOTE = ("Lets jobs open and read web pages in their own browser window (
                 "the package with npx the first time a job uses it, so Node.js needs to be installed.")
 
 STATE_LABELS = {"Queued": "Queued", "Working": "Working", "NeedsYou": "Needs you", "Done": "Done",
-                "Failed": "Failed", "Stopped": "Stopped"}
+                "Check": "Needs a look", "Failed": "Failed", "Stopped": "Stopped"}
 
 
 def bg(fn, *args):
@@ -133,9 +133,10 @@ def job_row(j: dict, running=(), now: datetime | None = None, cfg: dict | None =
     state = j.get("state") or "Working"
     agent = job_agent(j, cfg)
     keep_going = state == "NeedsYou" and bool(j.get("keep_going"))
-    can_retry = state in ("Failed", "Stopped") and j["id"] not in running
+    can_retry = state in ("Failed", "Stopped", "Check") and j["id"] not in running
     can_reply = bool(j.get("session_id")) and state not in ("Working", "Queued") and j["id"] not in running
-    line = j.get("ask") or (j.get("error") if state == "Failed" else "") or j.get("detail") or ""
+    line = j.get("ask") or (j.get("error") if state == "Failed" else "") or \
+        (j.get("check_reason") if state == "Check" else "") or j.get("detail") or ""
     if line.strip().lower() in (state.lower(), STATE_LABELS.get(state, state).lower(), "starting"):
         line = ""
     line = " ".join((line or j.get("task") or "").split())
@@ -151,6 +152,8 @@ def job_row(j: dict, running=(), now: datetime | None = None, cfg: dict | None =
             "agentKey": agent["key"], "agentName": agent["name"], "agentRole": agent["role"],
             "agentColor": agent["color"], "agentChosen": j.get("agent_source") == "user",
             "canRetry": can_retry, "keepGoing": keep_going,
+            "doneWhen": j.get("done_when") or "", "evidence": j.get("evidence") or "",
+            "checkReason": j.get("check_reason") or "", "canAccept": state == "Check",
             "retryLabel": "Retry" if not j.get("session_id") else "Retry from where it stopped"}
 
 

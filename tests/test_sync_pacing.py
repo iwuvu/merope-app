@@ -35,10 +35,17 @@ class Pace(unittest.TestCase):
         self.assertAlmostEqual(bms[1].start, 10.0 + 0.9 * 3, places=5)
         self.assertAlmostEqual(bms[0].ops[1].t0, 1.2, places=5)
 
-    def test_never_speeds_up_and_caps(self):
+    def test_speeds_up_floors_and_caps(self):
+        # v1.5.3 (0a1ca75) made pace() speed up as well as slow down, down to PACE_MIN of the natural speed
         bms = self.piece()
-        pace(bms, 10.0, 1.0)              # shorter than natural: untouched
+        pace(bms, 10.0, 1.0)              # shorter than natural: squeezed to fit the line
+        self.assertAlmostEqual(bms[1].start + bms[1].dur, 11.0)
+        bms = self.piece()
+        pace(bms, 10.0, 1.0, faster=False)   # svg pieces fit themselves: never sped up here
         self.assertAlmostEqual(bms[1].start + bms[1].dur, 11.5)
+        bms = self.piece()
+        pace(bms, 10.0, 0.1)              # floored at 0.4x the natural length
+        self.assertAlmostEqual(max(b.start + b.dur for b in bms) - 10.0, 0.6, places=5)
         bms = self.piece()
         pace(bms, 10.0, 60.0)             # capped at 4x
         self.assertAlmostEqual(max(b.start + b.dur for b in bms) - 10.0, 6.0, places=5)

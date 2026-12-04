@@ -742,7 +742,43 @@ class Capabilities:
                 issue_permit(tool, a)
             except Exception:  # noqa: BLE001
                 pass
-        return self.call(server, tool, a)
+        return self._ledgered_call(server, tool, a)
+
+    def _ledgered_call(self, server: str, tool: str, a: dict) -> str:
+        """A voice-turn send / post / delete through a connector (Telegram, Gmail, ...) goes in the effects ledger
+        (merope/effects.py), so the same call after a crash asks first instead of going out twice."""
+        from . import effects as E
+        name = f"{server}.{tool}"
+        try:
+            ro = self.is_read({"server": server, "tool": tool})
+        except Exception:  # noqa: BLE001
+            ro = None
+        if ro or E.classify(name, a) is None:
+            return self.call(server, tool, a)
+
+        detail = self.describe({"server": server, "tool": tool, "args": a})
+
+        def ask(question):
+            try:
+                v = self.app.consent("This may already have gone out", f"{question}\n\n{detail}", can_always=False)
+            except Exception:  # noqa: BLE001 - no card: don't send twice on a guess
+                return False
+            return v in ("allow", "always")
+        k, why = E.voice_begin(name, a, ask=ask, via="use_api")
+        if why:
+            return f"error: {why}. Ask the user whether it went out before trying again."
+        try:
+            out = self.call(server, tool, a)
+        except BaseException:
+            E.voice_end(k, None, "stopped while calling")
+            raise
+        if out.startswith("OK"):
+            E.voice_end(k, True, out[:200])
+        elif "timed out" in out:            # no answer: it may or may not have gone out
+            E.voice_end(k, None, out[:200])
+        else:
+            E.voice_end(k, False, out[:200])
+        return out
 
     def is_read(self, args: dict) -> bool | None:
         if args.get("api"):

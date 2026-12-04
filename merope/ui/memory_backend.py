@@ -47,6 +47,7 @@ class MemoryBackend(QObject):
         self.tiers = getattr(app, "memory_tiers", None)
         self.queue = getattr(app, "memory_queue", None)
         self._proposals, self._instructions, self._last_change = [], [], ""
+        self._journal, self._journal_on = [], True
         self._model = DictListModel(roles=["id", "text", "when", "uses", "created", "source", "sourceLabel",
                                            "category", "confidence"], parent=self)
         self._timer = QTimer(self, singleShot=True, interval=40)
@@ -57,6 +58,9 @@ class MemoryBackend(QObject):
             self.learner.listeners.append(self._on_change)
         if self.tiers is not None:
             self.tiers.listeners.append(self._on_change)
+        self.skills = getattr(app, "skill_hygiene", None)     # skill tidy suggestions (merope/skill_hygiene.py)
+        if self.skills is not None:
+            self.skills.queue.listeners.append(self._on_change)
         self.refresh()
 
     # ---- store / learner -> UI
@@ -113,10 +117,18 @@ class MemoryBackend(QObject):
             self._instructions = list(self.tiers.profile.snapshot()["instructions"])
             rec = self.tiers.history.last_undoable()
             self._last_change = describe(rec) if rec else ""
+        j = getattr(self.app, "journal", None)
+        if j is not None:
+            self._journal_on = j.on()
+            self._journal = [{"day": e["day"], "text": "\n".join(e["lines"])} for e in j.entries(7) if e["lines"]]
         if self.queue is not None:
             self._proposals = [{"id": p["id"], "summary": p["summary"], "kind": p.get("kind", ""),
                                 "source": p.get("source", ""), "when": ago(p.get("at"), now)}
                                for p in self.queue.pending()]
+        if getattr(self, "skills", None) is not None:   # skill cards ("s1", ...) after the memory ones ("p1", ...)
+            self._proposals = [p for p in self._proposals if p.get("source") != "skills"] + [
+                {"id": p["id"], "summary": p["summary"], "kind": p.get("kind", ""), "source": "skills",
+                 "when": ago(p.get("at"), now)} for p in self.skills.queue.pending()]
         self.changed.emit()
 
     # ---- properties
@@ -212,6 +224,34 @@ class MemoryBackend(QObject):
 
     instructions = Property("QVariantList", _get_instructions, notify=changed)
 
+    def _get_journal(self):
+        return self._journal
+
+    journal = Property("QVariantList", _get_journal, notify=changed)
+
+    def _get_journal_available(self):
+        return getattr(self.app, "journal", None) is not None
+
+    journalAvailable = Property(bool, _get_journal_available, constant=True)
+
+    def _get_journal_on(self):
+        return self._journal_on
+
+    journalOn = Property(bool, _get_journal_on, notify=changed)
+
+    @Slot(bool)
+    def setJournalOn(self, on: bool):
+        """Merope's private journal (merope/journal.py), config inner.journal."""
+        cb = getattr(self.app, "config_bridge", None)
+        if cb is not None:
+            cb.set("inner.journal", bool(on))
+        else:
+            self.app.cfg.setdefault("inner", {})["journal"] = bool(on)
+            save = getattr(self.app, "save_config", None)
+            if callable(save):
+                save()
+        self.refresh()
+
     def _get_last_change(self):
         return self._last_change
 
@@ -220,15 +260,25 @@ class MemoryBackend(QObject):
     # ---- two-tier: suggestions, undo, instructions, import
     @Slot(str, result=str)
     def approve(self, pid: str) -> str:
-        msg = self.queue.approve(pid, by="user")[1] if self.queue is not None else ""
+        if self._skill_card(pid):
+            msg = self.skills.approve(pid)[1]
+        else:
+            msg = self.queue.approve(pid, by="user")[1] if self.queue is not None else ""
         self.refresh()
         return msg
 
     @Slot(str, result=str)
     def reject(self, pid: str) -> str:
-        msg = self.queue.reject(pid, by="user")[1] if self.queue is not None else ""
+        if self._skill_card(pid):
+            msg = self.skills.reject(pid)[1]
+        else:
+            msg = self.queue.reject(pid, by="user")[1] if self.queue is not None else ""
         self.refresh()
         return msg
+
+    def _skill_card(self, pid: str) -> bool:
+        sk = getattr(self, "skills", None)
+        return sk is not None and str(pid).startswith("s") and sk.queue.get(pid) is not None
 
     @Slot(result=str)
     def undoLast(self) -> str:

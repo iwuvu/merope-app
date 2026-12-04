@@ -322,6 +322,7 @@
             "ax",
             "dom",
             "apppage",
+            "browser",
             "vision"
           ]
         },
@@ -332,7 +333,7 @@
         "page_steps": {
           "type": "array",
           "minItems": 1,
-          "description": "apppage: read and safe-action steps only (merope/apppage.py AppPage.OPS).",
+          "description": "apppage: read and safe-action steps only (merope/apppage.py AppPage.OPS). browser: also open, navigate, wait_for, scroll and sign_in (merope/own_browser.py OPS); purchases, posts and sends need the user's yes.",
           "items": {
             "type": "object",
             "required": [
@@ -346,7 +347,12 @@
                   "find",
                   "click",
                   "type",
-                  "press"
+                  "press",
+                  "open",
+                  "navigate",
+                  "wait_for",
+                  "scroll",
+                  "sign_in"
                 ]
               },
               "ref": {
@@ -366,6 +372,22 @@
               },
               "query": {
                 "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "direction": {
+                "enum": [
+                  "up",
+                  "down",
+                  "left",
+                  "right"
+                ]
+              },
+              "timeout": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 30
               }
             },
             "additionalProperties": false
@@ -418,7 +440,8 @@
           "minItems": 1
         },
         "url": {
-          "type": "string"
+          "type": "string",
+          "description": "browser: the page to open first (http or https); may use {{params}}."
         },
         "server": {
           "type": "string"
@@ -574,6 +597,25 @@
             },
             "required": [
               "app",
+              "page_steps"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "browser"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 3
+              }
+            },
+            "required": [
               "page_steps"
             ]
           }

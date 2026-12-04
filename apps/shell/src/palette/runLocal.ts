@@ -11,10 +11,12 @@ export async function runLocal(a: PaletteAction): Promise<boolean> {
     await invokeSafe("quit");
     return true;
   }
-  if (a.action_id !== "merope.whats_new" && a.action_id !== "merope.preflight") return false;
+  const checks = a.action_id === "merope.preflight" || a.action_id === "merope.mac_permissions";
+  if (a.action_id !== "merope.whats_new" && !checks) return false;
   await invokeSafe("show_window", { label: "onboarding" });
   if (inTauri()) {
-    await emitTo("onboarding", "merope:onboarding-goto", a.action_id === "merope.preflight" ? 1 : 2);
+    await emitTo("onboarding", "merope:onboarding-goto", checks ? 1 : 2);
   }
-  return true;
+  // The Mac check still goes to the Orchestrator too: the halo pill shows its step and it re-runs the checks.
+  return a.action_id !== "merope.mac_permissions";
 }

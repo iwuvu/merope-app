@@ -2,6 +2,10 @@
 (WhatsApp Web, Gmail web, forms). Modelled on HeyClicky's clicky_browser tool (findings/3-agents-harness-browser.md
 section 3): snapshot gives "role: name [ref=eN]" lines from the accessibility tree, actions take a ref.
 
+By default the browser tool uses Merope's own window (own_browser.OwnBrowser, config browser.mode "own", the
+default): only steps 2 and 4 below, a random debug port, a "Merope ·" marker and her own pointer. Config
+browser.mode "classic" keeps the old order below.
+
 How Merope reaches a browser (Browser.connect):
   1. config browser.cdp_url (a ws:// or http://host:port), if set;
   2. a browser Merope launched earlier with its own profile (data/browser-profile/DevToolsActivePort);
@@ -1301,7 +1305,11 @@ def browser() -> Browser:
     global _browser
     if _browser is None:
         cfg = (getattr(_app, "cfg", None) or {}).get("browser", {}) if _app else {}
-        _browser = Browser(cfg)
+        if str(cfg.get("mode") or "own").lower() == "classic":
+            _browser = Browser(cfg)
+        else:   # her own window (own_browser.py): never the user's browser profile
+            from .own_browser import OwnBrowser
+            _browser = OwnBrowser(cfg)
     return _browser
 
 
@@ -1325,6 +1333,11 @@ def _step_verdict(a: dict, ctx: dict, b: Browser | None):
         url = str(a.get("url") or "")
         if op in ("navigate", "open") and url.lower().startswith(("javascript:", "file:", "chrome:", "edge:")):
             return G.refuse("programs", "Merope only opens web pages (http/https) in the browser.", f"Opened {url}")
+        if op in ("navigate", "open") and url:
+            from . import never_list
+            blk = never_list.check_site(url)
+            if blk:
+                return G.refuse("programs", blk.line() + ".", f"Opened {url[:80]}")
         return G.allow("read", "", f"Browser {op or 'call'}")
     host = site_of(b.page_url(tid)) if b else ""
     where = host or "this site"
@@ -1439,6 +1452,13 @@ def setup(app):
     _app = app
     app.tools.register(_make_tool())
     app.add_prompt_extra(lambda: PROMPT)
+    try:   # Settings > Merope's browser, and the optional tab-group extension's local connection
+        from . import browser_ext, own_browser
+        own_browser.register_ui(app)
+        browser_ext.setup(app)
+    except Exception:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
 
 
 def shutdown(app):
@@ -1446,3 +1466,8 @@ def shutdown(app):
     if _browser is not None:
         _browser.close()   # disconnect only; the browser stays open for the user
         _browser = None
+    try:
+        from . import browser_ext
+        browser_ext.shutdown(app)
+    except Exception:  # noqa: BLE001
+        pass

@@ -1,5 +1,8 @@
 #!/bin/bash
-# Merope.app's launcher (Contents/MacOS/Merope).
+# Merope.app's launcher, installed as Contents/MacOS/merope-launch. The app's main executable is the native host
+# (packaging/mac/Host.swift, Contents/MacOS/Merope): it sets MEROPE_HOST / MEROPE_APP and execs this script, and this
+# script ends by exec'ing the host again with "-m merope.main", so Python runs inside Merope.app's own signed binary
+# and macOS shows and stores her permissions as "Merope", never "Python 3.12" (findings/16-mac-native.md §1).
 # Merope lives in ~/Library/Application Support/Merope (code, Python, models, data): the app bundle only carries
 # the code to install from, so updates (merope/updater.py) never touch the app and macOS keeps its permissions.
 #  - not set up yet, or this app carries newer code than what's installed: the setup window (MeropeSetup, a small
@@ -71,7 +74,7 @@ for pid in $(pgrep -f "merope\.(main|fx)"); do
   cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)"
   case "$cmd" in *"$HOME_DIR"*) ours="$ours $pid"; continue ;; esac
   [ "$cwd" = "$HOME_DIR" ] && { ours="$ours $pid"; continue; }
-  case "$cmd" in *python*|*Python*) others="$others $pid" ;; esac
+  case "$cmd" in *python*|*Python*|*/Contents/MacOS/Merope\ *) others="$others $pid" ;; esac
 done
 if [ -n "$others" ]; then
   first=${others# }; first=${first%% *}
@@ -97,7 +100,7 @@ export PYTHONUNBUFFERED=1
 start=$(wc -c < data/merope.log 2>/dev/null || echo 0)
 me=$$
 # never a silent failure: if she quits within 9 seconds, show why (this process becomes Merope below, keeping the
-# app's identity, so macOS ties her permissions to Merope.app)
+# app's pid; with the host it also keeps the app's own executable, so macOS ties her permissions to Merope.app)
 ( for _ in 1 2 3 4 5 6 7 8 9; do sleep 1; kill -0 "$me" 2>/dev/null || break; done
   if ! kill -0 "$me" 2>/dev/null; then
     why="$(tail -c +$((start + 1)) "$HOME_DIR/data/merope.log" 2>/dev/null | tail -n 12)"
@@ -107,4 +110,8 @@ ${why:-(no log output)}
 
 Full log: $HOME_DIR/data/merope.log" '{"OK"}' "OK" >/dev/null
   fi ) </dev/null >/dev/null 2>&1 &
-exec "$HOME_DIR/.venv/bin/python" -m merope.main >> data/merope.log 2>&1
+export MEROPE_VENV="$HOME_DIR/.venv"
+if [ -n "${MEROPE_HOST:-}" ] && [ -x "$MEROPE_HOST" ]; then
+  exec "$MEROPE_HOST" -m merope.main >> data/merope.log 2>&1   # Python inside Merope.app: her own identity
+fi
+exec "$HOME_DIR/.venv/bin/python" -m merope.main >> data/merope.log 2>&1   # run by hand, without the host

@@ -20,6 +20,17 @@ from merope import jobs_core  # noqa: E402
 from merope import live_approval as la  # noqa: E402
 from merope import mcp_google as G  # noqa: E402
 from merope import permits  # noqa: E402
+from merope import effects as _effects  # noqa: E402
+
+_LEDGER = tempfile.TemporaryDirectory()
+
+
+def setUpModule():          # use_api sends write the voice-turn effects ledger: keep it out of data/
+    _effects._voice_dir = _LEDGER.name
+
+
+def tearDownModule():
+    _effects._voice_dir = None
 
 DOC = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
 SHEET = "1ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210"

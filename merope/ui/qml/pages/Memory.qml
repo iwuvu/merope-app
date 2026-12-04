@@ -444,6 +444,65 @@ Page {
             }
         }
 
+        // ---- her journal (merope/journal.py): private, written on this computer, never sent anywhere
+        Column {
+            width: parent.width
+            spacing: Theme.sm
+            visible: page.mb && page.mb.journalAvailable
+            RowLayout {
+                width: parent.width
+                SectionTitle { Layout.fillWidth: true; text: "Her journal" }
+                Text { text: "Write it"; font.family: Theme.font; font.pixelSize: Theme.small; color: Theme.textTertiary }
+                StarSwitch {
+                    id: journalSwitch
+                    checked: page.mb ? page.mb.journalOn : true
+                    onToggled: page.mb.setJournalOn(journalSwitch.checked)
+                    ToolTip.visible: hovered
+                    ToolTip.text: "A few lines at the end of each day: what you did together, what went wrong, what she'll do differently. Private: it stays on this computer."
+                }
+            }
+            Text {
+                visible: page.mb && page.mb.journal.length === 0
+                width: parent.width
+                wrapMode: Text.WordWrap
+                font.family: Theme.font; font.pixelSize: Theme.small
+                color: Theme.textTertiary
+                text: page.mb && page.mb.journalOn
+                      ? "Nothing yet. She writes a page at the end of a day you worked together. Ask “what did you write in your journal today?”"
+                      : "The journal is off."
+            }
+            Repeater {
+                model: page.mb ? page.mb.journal : []
+                delegate: Rectangle {
+                    id: jrow
+                    required property var modelData
+                    width: parent ? parent.width : 0
+                    height: jcol.implicitHeight + 20
+                    radius: Theme.radius
+                    color: Theme.card
+                    border.width: 1
+                    border.color: Theme.borderSubtle
+                    Column {
+                        id: jcol
+                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10; leftMargin: 16 }
+                        spacing: 4
+                        Text {
+                            text: jrow.modelData.day
+                            font.family: Theme.font; font.pixelSize: Theme.caption
+                            color: Theme.textTertiary
+                        }
+                        Text {
+                            width: parent.width
+                            text: jrow.modelData.text
+                            wrapMode: Text.WordWrap
+                            font.family: Theme.font; font.pixelSize: Theme.body
+                            color: Theme.textPrimary
+                        }
+                    }
+                }
+            }
+        }
+
         // ---- recently learned
         Column {
             width: parent.width

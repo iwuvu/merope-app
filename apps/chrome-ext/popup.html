@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Merope</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header><span class="dot"></span>Merope</header>
+  <p id="status" class="status">…</p>
+
+  <section>
+    <button id="use" class="primary">Let Merope use this tab</button>
+    <button id="release">Stop using this tab</button>
+  </section>
+
+  <section>
+    <h2>Pair with Merope</h2>
+    <p class="hint">In Merope: Settings, Merope's browser, Pair it, Show code.</p>
+    <label>Code <input id="code" autocomplete="off" spellcheck="false" maxlength="12" placeholder="ABCD EFGH"></label>
+    <label>Port <input id="port" inputmode="numeric" maxlength="5" placeholder="12345"></label>
+    <button id="pair">Pair</button>
+  </section>
+  <script src="popup.js"></script>
+</body>
+</html>

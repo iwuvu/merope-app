@@ -71,6 +71,10 @@ def tool_label(name: str) -> tuple[str, str]:
     name = str(name or "")
     if name in TOOL_LABELS:
         return TOOL_LABELS[name]
+    from ..step_words import feature_tool_label
+    line = feature_tool_label(name)   # Merope's own feature tools: plain words, never "Used propose team"
+    if line:
+        return line, "bolt"
     if name.startswith("mcp__"):   # an app's tool: name the app, not the tool (merope/step_words.py)
         from ..step_words import app_name
         return f"Used {app_name(name.split('__')[1] if name.count('__') >= 2 else name[5:])}", "bolt"

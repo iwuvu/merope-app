@@ -358,13 +358,16 @@ def write_file(name, path, content, base=None) -> str:
     return f"ok: wrote {n}/{rel}"
 
 
-def archive_stale(base=None, now=None) -> list[str]:
-    """Move skills unused for ARCHIVE_DAYS to .archive (never deleted). Returns the names moved."""
+def archive_stale(base=None, now=None, keep_learned=False) -> list[str]:
+    """Move skills unused for ARCHIVE_DAYS to .archive (never deleted). Returns the names moved.
+    keep_learned: skills learned from a demonstration are left alone (skill_hygiene.py suggests retiring them)."""
     now = time.time() if now is None else now
     moved = []
     with _lock:
         u = _usage(base)
         for s in list_skills(base):
+            if keep_learned and u.get(s["name"], {}).get("source") == "demo":
+                continue
             last = max(float(u.get(s["name"], {}).get("used", 0)), float(u.get(s["name"], {}).get("created", 0)))
             if last and now - last > ARCHIVE_DAYS * 86400:
                 src = _base(base) / s["name"]
@@ -383,7 +386,21 @@ def index_text(base=None, limit=INDEX_MAX) -> str:
     skills = sorted(top, key=lambda s: s["name"])   # a stable order keeps the system prompt identical
     if not skills:
         return GUIDANCE + " (No skills yet.)"
-    return GUIDANCE + "\nAvailable skills:\n" + "\n".join(f"- {s['name']}: {s['description']}" for s in skills)
+    benched = _benched(base)
+    return GUIDANCE + "\nAvailable skills:\n" + "\n".join(
+        f"- {s['name']}: {s['description']}" + (BENCHED_NOTE if s["name"] in benched else "") for s in skills)
+
+
+BENCHED_NOTE = " (benched: its check after failed twice; don't use it unless the user asks)"
+
+
+def _benched(base=None) -> set:
+    """Skills whose check after failed twice in a row (skill_hygiene's .hygiene.json; merope/skill_checks.py)."""
+    try:
+        d = json.loads((_base(base) / ".hygiene.json").read_text(encoding="utf-8"))
+        return {n for n, e in (d.get("skills") or {}).items() if isinstance(e, dict) and e.get("benched")}
+    except (OSError, ValueError, AttributeError):
+        return set()
 
 
 # ================================================================================================ ops & review
@@ -472,8 +489,8 @@ def tool_fn(base=None, by=""):
         if op == "rollback":
             return rollback(name, args.get("version"), "user", base)
         if op == "run":
-            from . import teach
-            return teach.run_text(name, args.get("params") or {}, base)
+            from . import skill_replay       # zero-token replay when the skill has a plan; else teach.run_text
+            return skill_replay.run_op(name, args.get("params") or {}, base, cancelled=(ctx or {}).get("cancelled"))
         return "error: op is list, view, run, create, patch, write_file, versions or rollback"
     return skill
 
@@ -490,7 +507,7 @@ def setup(app):
         '"version"?: str}', "safe", tool_fn(), max_result=8000))
     app.add_prompt_extra(lambda: index_text())
     try:
-        moved = archive_stale()
+        moved = archive_stale(keep_learned=True)
         if moved:
             print(f"[skills] archived unused: {', '.join(moved)}", flush=True)
     except Exception:  # noqa: BLE001

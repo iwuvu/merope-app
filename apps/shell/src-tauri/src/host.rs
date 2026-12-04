@@ -24,7 +24,7 @@ use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, Web
 use crate::log;
 
 pub const VIEWS_ENV: &str = "MEROPE_SHELL_VIEWS";
-pub const KNOWN_VIEWS: [&str; 4] = ["island", "ask", "chat", "voice"];
+pub const KNOWN_VIEWS: [&str; 5] = ["island", "ask", "chat", "voice", "box"];
 /// Off-screen spot for a hidden window (same as ui/shell.py PARK_XY).
 pub const PARK: (i32, i32) = (-32000, -32000);
 
@@ -52,7 +52,7 @@ pub enum Place {
 
 pub fn spec(view: &str) -> Option<ViewSpec> {
     Some(match view {
-        "island" => ViewSpec { width: 536.0, height: 440.0, on_top: true, focus: true, resizable: false,
+        "island" => ViewSpec { width: 420.0, height: 220.0, on_top: true, focus: true, resizable: false,
                                hide_on_blur: true, place: Place::TopCenter },
         "ask" => ViewSpec { width: 640.0, height: 168.0, on_top: true, focus: true, resizable: false,
                             hide_on_blur: true, place: Place::UpperThird },
@@ -60,6 +60,9 @@ pub fn spec(view: &str) -> Option<ViewSpec> {
                              hide_on_blur: false, place: Place::Right },
         "voice" => ViewSpec { width: 260.0, height: 260.0, on_top: true, focus: false, resizable: false,
                               hide_on_blur: false, place: Place::BottomCenter },
+        // The agent computer's screen (merope/boxes): a normal window the user can resize and work in.
+        "box" => ViewSpec { width: 960.0, height: 660.0, on_top: false, focus: true, resizable: true,
+                            hide_on_blur: false, place: Place::Right },
         _ => return None,
     })
 }
@@ -273,6 +276,12 @@ mod tests {
             assert!(spec(v).is_some(), "{v}");
         }
         assert!(!spec("voice").unwrap().focus, "the voice orb never steals focus");
+        // Transparent windows catch clicks over their whole area: keep them close to their card (alive/fit.ts).
+        let island = spec("island").unwrap();
+        assert!(island.width <= 440.0 && island.height <= 240.0, "island hugs its card");
+        let voice = spec("voice").unwrap();
+        assert_eq!(voice.width, voice.height, "the voice orb window is square");
+        assert!(spec("box").unwrap().resizable && !spec("box").unwrap().on_top, "the box screen is an ordinary window");
     }
 
     #[test]

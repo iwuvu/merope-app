@@ -2,6 +2,7 @@
 fake shell process, restart once then fall back to QML, routing of island/ask/chat, the updater's locked-binary
 swap. Set MEROPE_TEST_REAL_SHELL=1 to also start the built Tauri shell (target/debug) against a real in-process
 Orchestrator and wait for its hub window to say sys.hello."""
+import time
 import os
 import shutil
 import subprocess
@@ -151,7 +152,7 @@ class FakeShellTests(unittest.TestCase):
         self.assertTrue(ws.start())
         self.assertTrue(ws.live)
         env = self.spawned[0]
-        self.assertEqual(env["MEROPE_SHELL_VIEWS"], "island,ask,chat,voice")
+        self.assertEqual(env["MEROPE_SHELL_VIEWS"], "island,ask,chat,voice,box")
         self.assertEqual(env["MEROPE_SPAWN_MOTOR"], "0")
         self.assertEqual(len(env["MEROPE_RPC_TOKEN"]), 64)
         self.assertTrue(W.take(app, "chat"))
@@ -170,11 +171,16 @@ class FakeShellTests(unittest.TestCase):
         self.assertFalse(W.take(app, "chat"))
         self.assertTrue((self.tmp / "data" / "merope-shell.log").exists())
 
-    def test_voice_orb_follows_listening(self):
+    def test_voice_orb_never_pops_up(self):
+        """The owner removed the pop-up voice orb: listening or speaking never opens it; an open one closes on idle."""
         app = App()
         ws, _ = self.shell(app=app)
         self.assertTrue(ws.start())
         ws.note_state("listening")
+        ws.note_state("speaking")
+        time.sleep(0.2)
+        self.assertNotIn("voice", ws.visible)
+        self.assertTrue(ws.show("voice"))
         self.assertTrue(wait(lambda: "voice" in ws.visible))
         W.VOICE_HIDE_S, old = 0.05, W.VOICE_HIDE_S
         try:

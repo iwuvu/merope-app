@@ -64,7 +64,14 @@ class Server:
         if t is None:
             return {"content": [{"type": "text", "text": f"Unknown tool {name}"}], "isError": True}
         try:
-            out = t["fn"](**args)
+            if (t["spec"].get("annotations") or {}).get("readOnlyHint", True):
+                out = t["fn"](**args)
+            else:   # inside a job: the side-effect ledger (merope/effects.py) refuses a repeat, logs before/after
+                from merope import effects
+                try:
+                    out = effects.guarded(name, args, lambda: t["fn"](**args))
+                except effects.RepeatRefused as e:
+                    raise ToolError(str(e)) from None
         except ToolError as e:
             return {"content": [{"type": "text", "text": str(e)}], "isError": True}
         except TypeError as e:

@@ -11,8 +11,20 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from merope import capabilities as C  # noqa: E402
+from merope import effects as _effects  # noqa: E402
 from merope.guard import Guard  # noqa: E402
 from merope.tools import ToolRegistry  # noqa: E402
+
+_LEDGER = tempfile.TemporaryDirectory()
+
+
+def setUpModule():          # use_api sends write the voice-turn effects ledger: keep it out of data/
+    _effects._voice_dir = _LEDGER.name
+
+
+def tearDownModule():
+    _effects._voice_dir = None
+
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

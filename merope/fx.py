@@ -159,10 +159,10 @@ GLOW_STATE = {
     "error": ((.85, .33, .24), (1, .45, .35), (1, .6, .5), .6, "pulse", 5, 7, (2.5, .9, .18)),
 }
 # job states (ArcColors: Working #1ACB4B, Coral #D9543D, Blue #2F7CF6; gold and grey are Merope's)
-JOB_COLOR = {"Queued": "#2F7CF6", "Working": "#1ACB4B", "NeedsYou": brand.GOLD, "Done": "#1ACB4B",
+JOB_COLOR = {"Queued": "#2F7CF6", "Working": "#1ACB4B", "NeedsYou": brand.GOLD, "Check": brand.GOLD, "Done": "#1ACB4B",
              "Failed": "#D9543D", "Stopped": "#8A8FA8"}
 JOB_LABEL = {"Queued": "Up next", "Working": "On it", "NeedsYou": "Waiting for you", "Done": "Done",   # human words
-             "Failed": "Didn't finish", "Stopped": "Stopped"}
+             "Check": "Needs a look", "Failed": "Didn't finish", "Stopped": "Stopped"}
 PHRASES = ["Right here", "This one", "Over here", "Click this", "Here it is", "Found it"]
 
 
@@ -3320,6 +3320,7 @@ class Buddy(QWidget):
         self.say_text, self.say_t0, self.say_fade_at = "", 0.0, None
         self.label, self.label_t0, self.label_fade_at = "", 0.0, None
         self.note_text, self.note_t0, self.note_until = "", 0.0, 0.0  # job updates beside the cursor
+        self.note_live = False   # the note is dictation's live transcript (shown even with cursor_updates off)
         self.ride_target, self.ride_last, self.ride_v = None, 0.0, [0.0, 0.0]
         self.shake = []
         self.shake_cool_until = 0.0
@@ -3440,8 +3441,23 @@ class Buddy(QWidget):
         """A short update beside the cursor (a job finished or needs you): typed out, held, faded."""
         if text:
             self.wake()
+            self.note_live = False
             self.note_text, self.note_t0 = text[:80], time.perf_counter()
             self.note_until = self.note_t0 + len(self.note_text) * (K["type_min"] + K["type_rand"] / 2) + seconds
+
+    def live_note(self, text, seconds=4.0):
+        """Dictation's live transcript chip beside the cursor: shown at once (no typing out), replaced as the
+        words come in, faded seconds after the last update; "" fades it now."""
+        now = time.perf_counter()
+        if not text:
+            if self.note_live:
+                self.note_until = min(self.note_until, now)
+            return
+        self.wake()
+        text = text if len(text) <= 80 else "…" + text[-79:]
+        self.note_live, self.note_text = True, text
+        self.note_t0 = now - len(text) * (K["type_min"] + K["type_rand"] / 2)
+        self.note_until = now + seconds
 
     # ---- frame -------------------------------------------------------------------------------------------
     def _fade(self, to, dur):
@@ -3758,7 +3774,7 @@ class Buddy(QWidget):
             n = min(len(self.label), int((now - self.label_t0) / (K["type_min"] + K["type_rand"] / 2)) + 1)
             text = self.label[:n]
             alpha = 1.0 if self.label_fade_at is None else max(0.0, 1 - EASE_OUT((now - self.label_fade_at) / K["bubble_fade"]))
-        elif self.note_text and now < self.note_until + K["bubble_fade"] and self.fx.cursor_updates:
+        elif self.note_text and now < self.note_until + K["bubble_fade"] and (self.fx.cursor_updates or self.note_live):
             n = min(len(self.note_text), int((now - self.note_t0) / (K["type_min"] + K["type_rand"] / 2)) + 1)
             text = self.note_text[:n]
             alpha = 1.0 if now < self.note_until else max(0.0, 1 - EASE_OUT((now - self.note_until) / K["bubble_fade"]))
@@ -5079,6 +5095,8 @@ class Fx(QObject):
             self.buddy.act(cmd)
         elif op == "halo":        # drive / macros: {"on", "rect", "label", "step"} (fx_halo.py)
             self.halo.apply(cmd)
+        elif op == "dictation_live":  # dictation's live transcript chip beside the cursor ("" hides it)
+            self.buddy.live_note(str(cmd.get("text") or "")[-200:])
         elif op == "cursor_say":  # a short step label beside the cursor (the sender throttles it)
             if self.cursor_updates:
                 self.buddy.note(str(cmd.get("text") or "")[:40], seconds=1.6)

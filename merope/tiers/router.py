@@ -4,13 +4,17 @@ Routes of a skill are tried from the most deterministic tier to the least:
     Tier 1  http (synthesized/unofficial API), cli, url_scheme
     Tier 2  mcp (prebuilt or synthesized server)
     Tier 3  apppage first (an Electron / WebView2 app's own page over a local debug port, merope/apppage.py;
-            opt-in, read + click/type/press only), then ax / dom steps through the O-H-V-A-C gate
+            opt-in, read + click/type/press only), then browser (web tasks in Merope's own browser window,
+            merope/own_browser.py, or the user's browser through the tab-group extension; the never-list and
+            one-use permits gate purchases, posts and sends), then ax / dom steps through the O-H-V-A-C gate
     Tier 4  vision (the drive loop / local grounding VLM)
 
 A route is skipped when its `when` precondition fails, and a failing route escalates to the next tier with a
 `tier.escalated` event. Successful Tier 3/4 runs are reported to the promotion tracker (§0.4).
 Safety: external/destructive skills need a one-click Halo gate; an idempotency ledger refuses duplicates;
 the input-control mutex wraps every GUI route and a user takeover pauses the run (§5).
+Box step (before any tier, for sister jobs): box_step(job, cfg) names the paired Linux boxes a job would
+run on (merope/boxes), so web and research jobs never take the user's screen; [] keeps it on this PC.
 """
 from __future__ import annotations
 
@@ -101,10 +105,11 @@ class Router:
                  mcp: McpPort | None = None, http: HttpFn | None = None, vision: VisionFn | None = None,
                  confirm: ConfirmFn | None = None, promotion: Any = None, data_dir: str | Path | None = None,
                  app_running: Callable[[dict], bool] | None = None, platform: str = PLATFORM,
-                 mutex_ttl_ms: int = 120_000, ax_driver: Any = None, apppage: Any = None):
+                 mutex_ttl_ms: int = 120_000, ax_driver: Any = None, apppage: Any = None, browser: Any = None):
         self.motor = motor
         self.ax_driver = ax_driver      # adapters.munim.MunimDriver: Tier 3 first, Rust motor on NeedsMotor
         self.apppage = apppage          # apppage.RouterPort: has(app), run(app, steps, dry_run) (None = off)
+        self.browser = browser          # own_browser.RouterPort: has(), run(url, steps, ...) (None = off)
         self.emit = emit if emit is not None else (lambda m, p: None)
         self.mcp = mcp
         self.http = http
@@ -147,6 +152,8 @@ class Router:
             return False, "no API engine"
         if kind == "apppage" and not (self.apppage and self.apppage.has(str(route.get("app") or ""))):
             return False, "app page off or not available for this app"
+        if kind == "browser" and not (self.browser and self.browser.has()):
+            return False, "Merope's browser is off or no Chrome / Edge is installed"
         if kind in ("ax", "dom") and not self.motor and not (kind == "ax" and self._driver_ok()):
             return False, "motor daemon not connected"
         if kind == "vision" and not self.vision:
@@ -189,8 +196,9 @@ class Router:
                 res.error = "not confirmed"
                 return res
 
-        # inside Tier 3 the app's own page (DOM over its debug port) goes before the accessibility tree
-        routes = sorted(enumerate(skill.routes), key=lambda ir: (int(ir[1]["tier"]), ir[1].get("kind") != "apppage"))
+        # inside Tier 3: the app's own page (DOM over its debug port), then Merope's browser, then the accessibility tree
+        order = {"apppage": 0, "browser": 1}
+        routes = sorted(enumerate(skill.routes), key=lambda ir: (int(ir[1]["tier"]), order.get(ir[1].get("kind"), 2)))
         prev_tier: int | None = None
         for idx, route in routes:
             tier = int(route["tier"])
@@ -300,6 +308,22 @@ class Router:
             if not (out or {}).get("ok"):
                 raise RuntimeError((out or {}).get("error") or "app page route failed")
             return out, []
+        if kind == "browser":
+            assert self.browser is not None
+            from ..own_browser import Stop
+            steps = [sk.render(st, params) for st in route.get("page_steps") or []]
+            url = str(sk.render(route.get("url") or "", params))
+            try:
+                out = self.browser.run(url, steps, dry_run=dry_run, confirm=self.confirm,
+                                       step_event=lambda i, n, label: self._step_event(
+                                           tier, i, n, str(sk.mask(label, secrets))))
+            except Stop as e:   # a no, the never-list or a spent permit: stop here, never retry it on vision
+                raise Killed(str(e)) from e
+            except Exception as e:  # noqa: BLE001 - CDPError / ExtError: escalate to the next route
+                raise RuntimeError(getattr(e, "message", None) or str(e)) from e
+            if not (out or {}).get("ok"):
+                raise RuntimeError((out or {}).get("error") or "browser route failed")
+            return out, []
         if kind == "ax" and self._driver_ok():
             from ..adapters.munim import NeedsMotor
             steps = [sk.render(st, params) for st in self._flatten(list(route.get("steps") or []), params)]
@@ -397,3 +421,13 @@ def _describe(step: dict) -> str:
     verbs = {"ax.invoke": "Pressing", "ax.set_value": "Filling", "motor.type": "Typing", "motor.key": "Pressing key",
              "motor.click": "Clicking", "motor.paste": "Pasting", "motor.scroll": "Scrolling", "motor.drag": "Dragging"}
     return f"{verbs.get(m, m)} {what}".strip()
+
+
+# ----------------------------------------------------------------------------------------------- box step
+def box_step(job: dict, cfg: dict | None) -> list[str]:
+    """Where a sister's job runs, before any tier is tried: the names of the paired Linux boxes that would take it
+    (merope/boxes/pick.py), or [] for this PC. Web, research and writing go to a box when the user lets them;
+    desktop apps (WhatsApp, Teams, Office), this PC's files and Merope's own changes stay here. Whether the box is
+    up is checked when the job starts (merope/boxes.spawn), and a down box is never skipped silently."""
+    from ..boxes import pick
+    return pick.wanted(job, cfg)

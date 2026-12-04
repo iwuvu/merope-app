@@ -1,24 +1,39 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { inTauri } from "@/lib/tauri";
+import { ASK_PREFILL_EVENT } from "@/palette/prefill";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { statusWords } from "@/face/faceMachine";
 import { FaceSlot } from "./FaceSlot";
 import { Composer } from "./Composer";
 import { MeropeRuntime } from "./runtime";
 import { useAlive, useAliveDemo } from "./react";
+import { edge, useViewport } from "./fit";
 
 /** Ask bar: a narrow composer with a small face that watches you type and reacts when you send. */
 export function AskView() {
   useAliveDemo();
   const [s, store] = useAlive();
   const [draft, setDraft] = useState("");
+  const [prefill, setPrefill] = useState<{ text: string } | null>(null);
+  useEffect(() => {
+    if (!inTauri()) return;
+    const off = listen<string>(ASK_PREFILL_EVENT, (e) => {
+      const text = typeof e.payload === "string" ? e.payload : "";
+      setPrefill({ text });
+      setDraft(text);
+    });
+    return () => void off.then((f) => f());
+  }, []);
+  const pad = edge(useViewport());
   const last = [...s.messages].reverse().find((m) => m.role !== "user");
   const thinking = s.state === "thinking";
   const line = thinking ? null : s.state === "speaking" || s.state === "done" ? last?.text : null;
 
   return (
-    <MeropeRuntime s={s} store={store}>
-      <div className="flex h-full items-start justify-center p-2.5">
-        <div className="w-[620px] rounded-[18px] bg-[#111113] p-2 shadow-[0_16px_48px_#000a] ring-1 ring-white/[0.08]">
+    <MeropeRuntime s={s} store={store} prefill={prefill}>
+      <div className="flex h-full items-start justify-center" style={{ padding: pad }}>
+        <div className="alive-card w-full p-1.5">
           <Composer
             autoFocus
             onTyping={setDraft}

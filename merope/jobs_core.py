@@ -9,7 +9,11 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
-STATES = ("Queued", "Working", "NeedsYou", "Done", "Failed", "Stopped")
+from . import proof as _proof
+
+# "Check" = "Needs a look": the sister says she's finished, but Merope couldn't confirm it (merope/proof.py)
+STATES = ("Queued", "Working", "NeedsYou", "Done", "Check", "Failed", "Stopped")
+FINISHED = ("Done", "Check", "Failed", "Stopped")
 ACTIVE = ("Queued", "Working", "NeedsYou")
 BASE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch"]
 MAX_FAILURES = 3
@@ -18,9 +22,11 @@ SYSTEM_CONTRACT = """You are a background job for Merope, a voice assistant on t
 - The current directory is this job's folder. Save every file you make for the user in output/. Don't change files outside this folder unless the task names them.
 - Don't sign in, run OAuth, or send/post/buy anything for the user unless the task clearly says to; prefer drafts.
 - If you can't go on without the user, stop and ask in your final message. Their reply comes as your next message.
+""" + _proof.DONE_WHEN_RULE + "\n- " + _proof.NOD_RULES + """
 - End with a final message made of these lines:
 SUMMARY: one or two plain sentences on what you did or found (read aloud).
 ANSWER: (optional) the short answer, if the task asked a question.
+""" + _proof.EVIDENCE_RULE + """
 ASK: (optional) one question for the user, only if you need them to continue.
 ROUTINE: (optional, only if the user asked for a repeat) {"title": "...", "task": "...", "every_minutes": 60} or {"title": "...", "task": "...", "at": "HH:MM"}
 LEARNED: (optional) one reusable how-to line for future jobs."""
@@ -35,6 +41,7 @@ TASK_CONTRACT = """You are Merope's hands: the user just asked Merope, their voi
 - To restart Merope itself, never kill its processes by hand (that leaves ghost windows). In Merope's folder run `.venv\\Scripts\\python.exe -m merope.restart`: it saves the running jobs, restarts everything cleanly, and this job is resumed afterwards, so continue by checking the result.
 - Never delete the user's documents, sign in, buy, send or post anything unless the task clearly says so. If something is risky or unclear, stop and ask.
 - This is Windows: use PowerShell for commands when Bash isn't a good fit.
+""" + _proof.DONE_WHEN_RULE + "\n- " + _proof.NOD_RULES + """
 - End with a final message made of these lines:
 SUMMARY: one or two plain sentences on what you changed and how you checked it (read aloud, so no long paths).
 EVIDENCE: the proof, one line each: files changed (path), commands or tests run with their result (exit code / passed), what you saw on screen. Write EVIDENCE: none if you could not check it, and say so in SUMMARY.
@@ -56,7 +63,8 @@ class JobStore:
 
     FIELDS = ("id", "title", "task", "state", "created", "updated", "session_id", "summary", "answer", "ask",
               "error", "detail", "folder", "routine_id", "archived", "runs",
-              "agent", "agent_source", "keep_going", "retryable", "stop_reason", "add_dirs", "kind", "evidence", "user_notes")
+              "agent", "agent_source", "keep_going", "retryable", "stop_reason", "add_dirs", "kind", "evidence", "user_notes",
+              "done_when", "proof_kind", "done_when_by", "check_reason", "proof", "alarm", "effects_ask")
 
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -134,6 +142,9 @@ KEEP_GOING_PROMPT = ("Keep going: continue the task from where you stopped and f
                      "SUMMARY line.")
 RETRY_PROMPT = ("The last run was interrupted. Continue the task from where you stopped and finish it. End with "
                 "the usual SUMMARY line.")
+CHECK_PROMPT = ("Merope couldn't confirm the task is done: {reason}. Check the real result first (open the file, look "
+                "at the sent folder or the screen); finish only what is missing, never redo what already went out. "
+                "Then end with SUMMARY and EVIDENCE lines that prove DONE_WHEN.")
 
 
 def minutes_word(n: float) -> str:
@@ -227,6 +238,21 @@ def permission_args(mode: str, tools: list[str], live: bool = False) -> list[str
     return ["--permission-mode", "acceptEdits", "--tools", ",".join(builtin)] +         (["--allowedTools", ",".join(allowed)] if allowed else [])
 
 
+def _system_args(system: str, folder: str) -> list[str]:
+    """--append-system-prompt, or from a file in the job folder when it is long: a Windows command line is capped at
+    32,767 characters (WinError 206)."""
+    if len(system) < 8000 or not folder:
+        return ["--append-system-prompt", system]
+    import hashlib
+    f = Path(folder) / (".merope-system-" + hashlib.sha256(system.encode("utf-8")).hexdigest()[:12] + ".md")
+    try:
+        if not f.exists():
+            f.write_text(system, encoding="utf-8")
+        return ["--append-system-prompt-file", str(f)]
+    except OSError:
+        return ["--append-system-prompt", system]
+
+
 def build_command(exe: str, prompt: str, *, model: str, folder: str, tools: list[str], system: str,
                   mcp_config: str | None = None, resume: str | None = None, permission_mode: str = "acceptEdits",
                   add_dirs: list[str] | None = None, live: bool = False) -> list[str]:
@@ -245,7 +271,7 @@ def build_command(exe: str, prompt: str, *, model: str, folder: str, tools: list
     perm = permission_args(permission_mode, tools, live)
     head = [exe, "-p"] if live else [exe, "-p", prompt]
     cmd = [*head, "--output-format", "stream-json", "--verbose", "--model", model or "sonnet",
-           *perm[:2], *dirs, *perm[2:], "--append-system-prompt", system, "--setting-sources", "local"]
+           *perm[:2], *dirs, *perm[2:], *_system_args(system, folder), "--setting-sources", "local"]
     if live:
         from .live_approval import STDIO_ARGS
         cmd += STDIO_ARGS
@@ -342,6 +368,9 @@ class StreamState:
         self.line = ""                 # the agent's latest commentary line
         self.dirty = False             # steps/plan/line changed since the caller last looked
         self._tid = 0
+        self.done_when = ""            # the sister's own DONE_WHEN line (merope/proof.py)
+        self.new_calls: list[dict] = []    # tool_use seen since the caller last drained them {id, name, input}
+        self.new_results: list[dict] = []  # tool_result seen since then {id, is_error, text}
 
     def feed(self, line: str) -> str | None:
         """Returns a new progress line when there is one."""
@@ -373,12 +402,18 @@ class StreamState:
             for block in (ev.get("message") or {}).get("content") or []:
                 if block.get("type") == "text" and block.get("text", "").strip():
                     self.texts.append(block["text"])
+                    if not self.done_when:
+                        m = _DONE_WHEN.search(block["text"])
+                        if m and m.group(1).strip():
+                            self.done_when = m.group(1).strip()[:300]
                     msg = _first_line(block["text"])
                     if not _KEY_LINE.match(msg):
                         self.line, self.dirty = msg[:140], True
                 elif block.get("type") == "tool_use":
                     self.tool_calls += 1
                     name, inp = block.get("name", ""), block.get("input") or {}
+                    self.new_calls.append({"id": block.get("id") or "", "name": name,
+                                           "input": inp if isinstance(inp, dict) else {}})
                     if self._plan_tool(name, inp):
                         continue
                     msg = describe_tool(name, inp)
@@ -391,6 +426,8 @@ class StreamState:
             for block in (ev.get("message") or {}).get("content") or []:
                 if isinstance(block, dict) and block.get("type") == "tool_result":
                     tid = block.get("tool_use_id")
+                    self.new_results.append({"id": tid or "", "is_error": bool(block.get("is_error")),
+                                             "text": _result_text(block.get("content"))[:300]})
                     for st in self.steps:
                         if st["id"] == tid and st["state"] == "run":
                             st["state"] = "fail" if block.get("is_error") else "done"
@@ -463,7 +500,17 @@ class StreamState:
 
 
 MAX_STEPS, MAX_PLAN = 12, 8
-_KEY_LINE = re.compile(r"^\s*\**(SUMMARY|ANSWER|ASK|ROUTINE|LEARNED|WAIT_FOR|EVIDENCE|IMPRESSION)\**\s*:", re.I)
+_KEY_LINE = re.compile(r"^\s*\**(SUMMARY|ANSWER|ASK|ROUTINE|LEARNED|WAIT_FOR|EVIDENCE|IMPRESSION|DONE_WHEN)\**\s*:",
+                       re.I)
+_DONE_WHEN = re.compile(r"(?im)^\s*(?:[*_#>\-]+\s*)?(?:\*\*)?DONE_WHEN(?:\*\*)?\s*:\s*(.+)$")
+
+
+def _result_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(str(c.get("text") or "") for c in content if isinstance(c, dict))
+    return ""
 
 
 def _first_line(text: str) -> str:
@@ -481,7 +528,7 @@ def describe_tool(name: str, inp: dict) -> str:
 
 
 # ----------------------------------------------------------------------------------------------- final reply
-_KEYS = ("SUMMARY", "ANSWER", "ASK", "WAIT_FOR", "ROUTINE", "LEARNED", "EVIDENCE", "IMPRESSION")
+_KEYS = ("SUMMARY", "ANSWER", "ASK", "WAIT_FOR", "ROUTINE", "LEARNED", "EVIDENCE", "IMPRESSION", "DONE_WHEN")
 _LINE = re.compile(r"^\s*(?:[*_#>\-]+\s*)?(?:\*\*)?(" + "|".join(_KEYS) + r")(?:\*\*)?\s*:\s*(.*)$", re.I)
 _TAG = re.compile(r"<\s*(" + "|".join(_KEYS) + r")\s*>(.*?)<\s*/\s*\1\s*>", re.I | re.S)
 
@@ -490,7 +537,7 @@ def parse_final(text: str) -> dict:
     """Final reply contract -> {summary, answer, ask, routine (dict|None), learned [..], body}.
     Accepts `KEY: value` lines (continuations join the previous key) and <KEY>...</KEY> tags."""
     out = {"summary": "", "answer": "", "ask": "", "routine": None, "learned": [], "body": "", "evidence": "",
-           "impression": ""}
+           "impression": "", "done_when": "", "evidence_none": False}
     text = text or ""
     found: list[tuple[str, str]] = [(k.upper(), v.strip()) for k, v in _TAG.findall(text)]
     rest = _TAG.sub("", text)
@@ -518,8 +565,12 @@ def parse_final(text: str) -> dict:
         elif key == "ROUTINE":
             out["routine"] = out["routine"] or _routine_json(val)
         elif key == "EVIDENCE":
-            if val and val.lower() not in ("none", "n/a", "-"):
+            if val and val.lower().strip(".") not in ("none", "n/a", "-"):
                 out["evidence"] = (out["evidence"] + "\n" + val).strip()[:1500]
+            elif val:
+                out["evidence_none"] = True
+        elif key == "DONE_WHEN":
+            out["done_when"] = out["done_when"] or val[:300]
         elif key == "IMPRESSION":
             if val and val.lower().strip(".") not in ("none", "n/a", "-", "nothing"):
                 out["impression"] = out["impression"] or val[:280]

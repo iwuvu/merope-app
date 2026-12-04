@@ -1,32 +1,45 @@
 import { statusWords } from "@/face/faceMachine";
 import { resolveSister } from "@/face/sisters";
+import { hexToRgb } from "@/face/tint";
 import { usePrefersReducedMotion } from "@/rpc/react";
-import { FaceSlot } from "./FaceSlot";
 import { VoiceOrb } from "./VoiceOrb";
 import { useAlive, useAliveDemo, useDocumentVisible } from "./react";
+import { useViewport, voiceFit } from "./fit";
 
-/** Voice: the ElevenLabs orb breathes with your mic and her voice; Merope's face sits small on top. */
+/**
+ * Voice (section 7): a dark disc (~88% of the small transparent window) with a 1 px inner border and a soft
+ * glow in her accent. The orb sits in the disc's upper part; one caption line in its lower part, never on
+ * the orb. Sized from the window, never from fixed px.
+ */
 export function VoiceView() {
   useAliveDemo();
   const [s, store] = useAlive();
   const reduced = usePrefersReducedMotion();
   const visible = useDocumentVisible();
-  const who = resolveSister(s.sister);
+  const fit = voiceFit(useViewport());
+  const [r, g, b] = hexToRgb(resolveSister(s.sister).color).map((c) => Math.round(c * 255));
+  const caption = statusWords(s.state);
   return (
-    <div className="flex h-full flex-col items-center bg-[radial-gradient(ellipse_at_50%_30%,#151a44_0%,#09090b_65%)] px-6 pt-8 pb-10">
-      <div className="flex items-center gap-3">
-        <FaceSlot box={30} state={s.state} sister={s.sister} signals={store.signals} beat={s.word} />
-        <div>
-          <div className="text-[14px] leading-5 font-semibold text-core">{who.name}</div>
-          <div className="text-[12px] leading-4 text-mist/60" aria-live="polite">
-            {statusWords(s.state, { name: who.name })}
-          </div>
+    <div className="grid h-full place-items-center">
+      <div
+        className="relative flex flex-col items-center rounded-full"
+        style={{
+          width: fit.disc,
+          height: fit.disc,
+          paddingTop: Math.round(fit.disc * 0.1),
+          background: "rgba(9, 9, 11, 0.92)",
+          boxShadow: `inset 0 0 0 1px rgba(255,255,255,0.08), 0 0 ${Math.round(fit.disc * 0.05)}px rgba(${r},${g},${b},0.28)`,
+        }}
+      >
+        <VoiceOrb state={s.state} signals={store.signals} size={fit.orb} paused={!visible || reduced} />
+        <div
+          className="mt-auto max-w-[62%] truncate text-center leading-[1.5] text-mist/80"
+          style={{ fontSize: fit.caption, marginBottom: Math.round(fit.disc * 0.1) }}
+          aria-live="polite"
+        >
+          {caption}
         </div>
       </div>
-      <div className="my-auto">
-        <VoiceOrb state={s.state} signals={store.signals} size={248} paused={!visible || reduced} />
-      </div>
-      <div className="h-6 text-center text-[15px] text-mist/80">{s.state === "speaking" && s.word ? s.word : ""}</div>
     </div>
   );
 }

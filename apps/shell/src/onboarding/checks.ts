@@ -4,6 +4,7 @@ import type { PreflightCheck } from "@/rpc/types";
 const LABELS: Record<string, string> = {
   "motor.daemon": "Merope's input helper is running",
   "os.supported": "Supported system",
+  "os.microphone": "Microphone",
   "windows.dpi_per_monitor_v2": "Sharp on every monitor (per-monitor DPI)",
   "windows.uia": "Read app controls (UI Automation)",
   "windows.integrity": "Work with apps run as administrator",

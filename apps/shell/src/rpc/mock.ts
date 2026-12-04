@@ -49,6 +49,10 @@ export const MOCK_ACTIONS: PaletteAction[] = [
   { action_id: "merope.preflight", verb: "Check", label: "Permissions and setup", shortcut: null, tier_badge: null, group: "Merope", keywords: ["preflight", "doctor"] },
   { action_id: "merope.whats_new", verb: "Show", label: "What's new", shortcut: null, tier_badge: null, group: "Merope", keywords: ["changelog", "onboarding"] },
   { action_id: "merope.pause", verb: "Pause", label: "Merope", shortcut: "Esc", tier_badge: null, group: "Merope", keywords: ["stop"] },
+  // v1.6.x feature actions, the same shape as merope/palette_features.py (made-up demo data)
+  { action_id: "merope.meeting_start", verb: "Take meeting notes", label: "Asks you first, then keeps rolling notes of your mic and the call", shortcut: null, tier_badge: 1, group: "Merope", feature: "meeting_start", since: "1.6.3", step: "Taking meeting notes", prompt: "Take notes of this meeting." },
+  { action_id: "merope.team", verb: "Make a team for…", label: "The sisters split the job; you see the plan and can change, start or undo it", shortcut: null, tier_badge: 1, group: "Merope", feature: "team_plan", since: "1.6.2", step: "Planning the team", prefill: "Make me a team to ", params: { text: { type: "string", required: true } } },
+  { action_id: "merope.own_browser", verb: "Open Merope's browser", label: "Her own Chrome or Edge window and profile, with her pointer drawn in the page", shortcut: null, tier_badge: 3, group: "Merope", feature: "own_browser", since: "1.6.4", step: "Opening her browser", prompt: "Open your own browser window." },
 ];
 
 const WIN_CHECKS: PreflightCheck[] = [
@@ -237,6 +241,9 @@ export class MockOrchestrator implements Transport {
         this.alive.onAsk(text);
         return;
       }
+      case "view.show":
+        this.reply(m.id, { ok: true });
+        return;
       case "approval.answer": {
         const verdict = String(params.verdict ?? "");
         if (!params.id || !["allow_once", "always", "deny"].includes(verdict)) return this.error(m.id, RpcCodes.InvalidParams, "id and verdict are required");
@@ -247,9 +254,51 @@ export class MockOrchestrator implements Transport {
         this.reply(m.id, { ok: true });
         this.alive.hello();
         return;
+      case "box.list":
+        return this.reply(m.id, this.boxState());
+      case "box.screen": {
+        // No real box in the mock: port 0 means "screen not available" (the view says so plainly).
+        if (!params.box) return this.error(m.id, RpcCodes.InvalidParams, "box is required");
+        return this.reply(m.id, { box: String(params.box), port: 0, password: "", path: "websockify" });
+      }
+      case "box.takeover": {
+        if (!params.box || typeof params.on !== "boolean") return this.error(m.id, RpcCodes.InvalidParams, "box and on are required");
+        this.boxPaused = params.on;
+        this.reply(m.id, { ok: true, paused: this.boxPaused });
+        this.event("box.state", this.boxState());
+        return;
+      }
+      case "box.handoff_done":
+        this.boxHandoff = false;
+        this.reply(m.id, { ok: true });
+        this.event("box.state", this.boxState());
+        return;
       default:
         return this.error(m.id, RpcCodes.MethodNotFound, `Method not found: ${m.method}`);
     }
+  }
+
+  private boxPaused = false;
+  private boxHandoff = true;
+  /** One made-up Linux box with Electra signing in there. */
+  private boxState() {
+    return {
+      where: "auto",
+      boxes: [
+        {
+          name: "made-up-box",
+          kind: "linux",
+          ready: true,
+          detail: "Ready, busy with 1 job(s)",
+          busy: 1,
+          use: true,
+          address: "192.0.2.10",
+          job: { id: "mock-box-job", title: "Compare made-up fares", sister: "research" },
+          handoff: this.boxHandoff ? { reason: "Sign in to the made-up airline" } : null,
+          paused: this.boxPaused,
+        },
+      ],
+    };
   }
 
   private checks(): PreflightCheck[] {

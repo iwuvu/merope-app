@@ -43,6 +43,8 @@ Page {
 
         Group {
             title: "Input"
+            // Bluetooth headsets go quiet while their mic is open: never kept open in the background (audio.py)
+            footer: page.ab ? (page.ab.btNote !== "" ? page.ab.btNote + " " : "") + page.ab.btLine : ""
             SettingRow {
                 icon: "mic"
                 title: "Microphone"

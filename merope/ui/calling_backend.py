@@ -14,6 +14,7 @@ REASONS = {"": "Listening for names", "speaking": "Listening (waits while they s
            "quiet": "Paused (quiet mode)", "on_call": "Paused (you're in a call)",
            "fullscreen": "Paused (a full-screen app is in front)", "error": "The microphone couldn't be opened",
            "muted": "Muted while you hold the key",
+           "bluetooth": "Paused (your mic is a Bluetooth headset: hold the talk key, or pick another mic)",
            "off": "Off"}
 SENS = [{"value": "relaxed", "label": "Relaxed"}, {"value": "balanced", "label": "Balanced"},
         {"value": "strict", "label": "Strict"}]
@@ -99,7 +100,7 @@ class CallingBackend(QObject):
         st = self.lst.state() if self.lst is not None else {"reason": "off", "open": False}
         if st.get("reason") == "error":
             return "danger"
-        if st.get("reason") in ("paused", "quiet", "on_call", "fullscreen", "off"):
+        if st.get("reason") in ("paused", "quiet", "on_call", "fullscreen", "off", "bluetooth"):
             return "warning"
         return "success"
 

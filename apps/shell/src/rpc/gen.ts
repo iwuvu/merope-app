@@ -59,7 +59,12 @@ export type MethodParams = {
     | "record.stop"
     | "approval.answer"
     | "ask.send"
-    | "face.hello";
+    | "view.show"
+    | "face.hello"
+    | "box.list"
+    | "box.screen"
+    | "box.takeover"
+    | "box.handoff_done";
 };
 export type Notification = EventParams & {
   jsonrpc: "2.0";
@@ -85,7 +90,8 @@ export type EventParams = {
     | "face.state"
     | "chat.message"
     | "approval.request"
-    | "approval.closed";
+    | "approval.closed"
+    | "box.state";
 };
 export type PAxInvoke = {
   ref?: AxRef;
@@ -183,6 +189,12 @@ export interface MeropeProtocolDefs {
   "p.approval.answer"?: PApprovalAnswer;
   "p.ask.send"?: PAskSend;
   "p.face.hello"?: PFaceHello;
+  BoxInfo?: BoxInfo;
+  "e.box.state"?: EBoxState;
+  "p.box.list"?: PBoxList;
+  "p.box.screen"?: PBoxScreen;
+  "p.box.takeover"?: PBoxTakeover;
+  "p.box.handoff_done"?: PBoxHandoffDone;
 }
 export interface Meta {
   trace_id: string;
@@ -448,6 +460,14 @@ export interface FaceJob {
   sister: string;
   title: string;
   status: "queued" | "working" | "needs_you" | "done" | "failed" | "stopped";
+  /**
+   * Which computer the sister works on: this PC or a paired Linux box (merope/boxes); absent = this PC.
+   */
+  where?: "pc" | "linux";
+  /**
+   * The Linux box's name when where = linux.
+   */
+  box?: string;
 }
 /**
  * Orch -> shell, at most 30 Hz and only on change (merope/face_bus.py). Sent once on connect, then deltas are never partial: every message is the whole current face.
@@ -477,6 +497,10 @@ export interface EFaceState {
    * The word being spoken now (TTS word timings).
    */
   word?: string;
+  /**
+   * Merope's small mood (merope/mood.py), from real events: success streaks, failures, corrections, the hour and quiet hours. The face may add a subtle variation; absent = the mood is switched off.
+   */
+  mood?: "calm" | "focused" | "pleased" | "apologetic" | "tired";
   /**
    * Background jobs not yet finished (plus ones finished in the last minute).
    */
@@ -528,5 +552,73 @@ export interface PAskSend {
  * Shell -> orch: send the current face.state (and open approval cards) now.
  */
 export interface PFaceHello {}
+/**
+ * One paired Linux box (merope/boxes/registry.py status_all).
+ */
+export interface BoxInfo {
+  name: string;
+  kind: "linux";
+  ready: boolean;
+  /**
+   * One plain sentence: Ready, busy, or what is missing.
+   */
+  detail: string;
+  parts?: {};
+  busy?: number;
+  /**
+   * Agents may work on this box (Settings > Where agents work).
+   */
+  use?: boolean;
+  address?: string;
+  /**
+   * The run the user would take over.
+   */
+  job?: {
+    id?: string;
+    title?: string;
+    sister?: string;
+  } | null;
+  /**
+   * A sister asked the user to step in (guided.py card).
+   */
+  handoff?: {
+    reason?: string;
+  } | null;
+  /**
+   * The user took over: the sister is paused.
+   */
+  paused?: boolean;
+}
+/**
+ * Orch -> shell: the paired boxes, on every change (the box view).
+ */
+export interface EBoxState {
+  where: "auto" | "pc";
+  boxes: BoxInfo[];
+}
+/**
+ * Shell -> orch: the same payload as box.state, now.
+ */
+export interface PBoxList {}
+/**
+ * Shell -> orch: open the box screen relay (127.0.0.1) -> {box, port, password, path}; port 0 = not available.
+ */
+export interface PBoxScreen {
+  box: string;
+}
+/**
+ * Shell -> orch: Take over (on: the sister pauses, input goes to the box) or Done (off).
+ */
+export interface PBoxTakeover {
+  box: string;
+  on: boolean;
+}
+/**
+ * Shell -> orch: the user finished what the sister asked on the box (the hand-off card's Done).
+ */
+export interface PBoxHandoffDone {
+  box?: string;
+  note?: string;
+}
 
 export const PROTOCOL_VERSION = "1.1.0";

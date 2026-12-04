@@ -4,6 +4,43 @@ Plain-language notes on what changed. Newest first. "In progress" items are bein
 
 ---
 
+## v1.7.0 · Dec 4, 2026: She learns, proves her work, and gets her own computers
+
+**New**
+- **Learned skills run without the AI.** A task she learned from you replays step by step, checking each step before it acts, and only calls the AI from a step that fails. Faster, cheaper and the same every time.
+- **A weekly skill tidy you approve.** She suggests merging look-alike skills, retiring unused ones, repairing a skill that failed twice, and making slow ones faster; you say yes or no to each, on the Memory page or by voice.
+- **She offers to learn.** After you take over a task that looks repeatable, she asks once: "Want me to learn that so I can do it next time?"
+- **Dictation that fits the field.** Your words are tidied to suit where you're typing (an email, a chat, code or a search box). She never types into or reads password and one-time-code fields, learns your spelling when you fix her words, and shows your words beside the cursor as you speak.
+- **Her journal and mood.** She keeps a short private journal of each day (Memory page, or "what did you write in your journal today?") and a quiet mood that follows how the day is going.
+- **Jobs prove they're done.** Every job gets a "done when" goal. She only marks it Done when there's proof (a file, a receipt, a link, a quoted line); otherwise it says "Needs a look" with the reason, and you can retry or mark it done yourself.
+- **No double sends after a crash.** Every message, post, payment or upload is written down before and after it happens. If she was cut off mid-send, she asks "I may already have sent this, send it again?" instead of repeating it. This covers voice commands too.
+- **Loud failures with a fix.** A failed routine, a signed-out helper or a watch that stopped gives one clear card with a Fix button (Sign in, Retry, Pause, Resume), never a silent failure.
+- **Skills check themselves.** A learned skill says what to check after it runs; after two failed checks in a row it's benched and she offers to repair it.
+- **Agent computers (Linux).** Pair one or more Linux boxes and your sisters do web and research jobs there instead of on your PC. Watch the box's screen or take over for a login, and if a box is down she asks before running the job on this PC.
+- **Everything is in the command palette.** Every new feature has an action you can search for, with plain step words in the status pill.
+
+**Fixed**
+- A sister's line could crash a whole turn on a missing setting.
+- **Bluetooth headsets no longer go silent.** Listening for her name kept your headset's mic open, which switches Bluetooth headsets to call mode and mutes everything else (your videos too). She now never holds a Bluetooth mic open in the background: name listening uses your PC or webcam mic, or pauses with a note if the headset is your only mic.
+- **Chat failed with "The filename or extension is too long".** Her instructions outgrew the Windows command-line limit; they now go through a file.
+- **A crash about a minute after start.** Two parts of her could open the mic at the same time; one stream was lost and later crashed her. Fixed.
+- **Her face showed as grey dots, and windows looked wrong.** The face engine is allowed in the new windows, each view fits its window, the voice orb sits in a dark round frame, and clicking the island or a sister opens the chat.
+- **The Mac release failed to sign.** The launcher inside the app is now signed too.
+
+---
+
+## v1.6.4 · Dec 4, 2026: Her own browser, and the Mac knows her name
+
+**New**
+- **Her own browser.** Merope browses in her own marked Chrome or Edge window with her own pointer, so your browser, your sign-ins and your mouse stay yours. Sign in once in her window when she asks.
+- **Optional Chrome extension.** If you want her in your own browser, the extension keeps her tabs in a cyan "Merope" group, after a one-time pairing code.
+
+**Fixed**
+- **Mac: she's "Merope", not "Python 3.12".** macOS lists her by name in Privacy settings. Without Screen Recording she tells you so, opens the setting and offers Quit & Reopen, instead of describing your wallpaper.
+- **Mac: Help checks each permission** (Microphone, Screen Recording, Accessibility, Automation, Input Monitoring) with a Fix button.
+
+---
+
 ## v1.6.3 · Dec 4, 2026: Merope comes alive
 
 **New**

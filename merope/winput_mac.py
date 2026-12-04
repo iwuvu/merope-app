@@ -227,6 +227,64 @@ def focused_text(max_chars: int = 20000) -> str | None:
         return None
 
 
+def _ax_url_host(p, raw) -> str:
+    """The host of the web page around raw: Safari / Chrome / Firefox give their AXWebArea an AXURL."""
+    from urllib.parse import urlsplit
+    node = raw
+    for _ in range(40):
+        if node is None:
+            return ""
+        if str(p._ax_get(node, "AXRole") or "") == "AXWebArea":
+            u = p._ax_get(node, "AXURL")
+            s = str(u.absoluteString()) if hasattr(u, "absoluteString") else str(u or "")
+            return (urlsplit(s).hostname or "").lower() if "://" in s else ""
+        node = p._ax_get(node, "AXParent")
+    return ""
+
+
+def focused_field(before_chars: int = 200, want_before: bool = True) -> dict:
+    """winput.focused_field on macOS (AX): the same props; AXSecureTextField counts as a password box and nothing
+    is read from it. {} when Accessibility can't say."""
+    try:
+        from . import dictation_field as DF
+        from . import never_list
+        p = _p()
+        raw = p._ax_get(_mac._sys_wide(), "AXFocusedUIElement")
+        if raw is None:
+            return {}
+        err, pid = _mac.AX.AXUIElementGetPid(raw, None)
+        pid = int(pid or 0) if err == 0 else 0
+        out = {"pid": pid, "own": pid == os.getpid(), "bundle": never_list.mac_bundle(pid)}
+        try:
+            import AppKit
+            ra = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+            out["app"] = str(ra.localizedName() or "") if ra is not None else ""
+        except Exception:  # noqa: BLE001
+            out["app"] = ""
+        g = lambda a: str(p._ax_get(raw, a) or "")  # noqa: E731
+        out.update(role=g("AXRole"), subrole=g("AXSubrole"), name=g("AXTitle") or g("AXDescription"),
+                   placeholder=g("AXPlaceholderValue"), automation_id=g("AXDOMIdentifier") or g("AXIdentifier"),
+                   help=g("AXHelp"), autocomplete=g("AXAutocompleteValue"))
+        if DF.is_browser(out["app"]):
+            out["host"] = _ax_url_host(p, raw)
+        out["secure"] = DF.secure_reason(out)
+        if out["secure"] or out["own"] or not want_before:
+            return out
+        value = p._ax_get(raw, "AXValue")
+        value = value if isinstance(value, str) else ""
+        before = value
+        rng = p._ax_get(raw, "AXSelectedTextRange")
+        if rng is not None:
+            ok, cf = _mac.AX.AXValueGetValue(rng, _mac.AX.kAXValueCFRangeType, None)
+            if ok:
+                units = value.encode("utf-16-le")[:2 * int(cf.location)]
+                before = units.decode("utf-16-le", errors="ignore")
+        out["before"] = before[-before_chars:]
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _norm(s: str) -> str:
     return " ".join(str(s or "").split())
 

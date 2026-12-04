@@ -242,6 +242,21 @@ def macro_consent(ctx: Ctx, category: str, title: str, detail: str, allow_label:
     return False, "you didn't allow it"
 
 
+def unsure_consent(ctx: Ctx, title: str, detail: str) -> tuple[bool, str]:
+    """An earlier identical send may already have gone out (Merope stopped mid-send; effects ledger): always a
+    card, whatever the permission mode or the request said, and a no is never remembered as a turn-wide no."""
+    try:
+        verdict = ctx.app.consent(title, detail, allow_label="Send again", can_always=False)
+    except TypeError:
+        verdict = ctx.app.consent(title, detail)
+    except Exception:  # noqa: BLE001 - nobody to ask: don't send twice on a guess
+        return False, "I couldn't ask you whether it went out"
+    ctx.forget_lead()
+    if verdict in ("allow", "always"):
+        return True, "you said send it again"
+    return False, "you didn't want it sent again"
+
+
 # ------------------------------------------------------------------------------------------- the tool
 def _load():
     if REGISTRY:
@@ -328,6 +343,9 @@ def run(app_obj, args: dict, ctx_extra: dict | None = None, p=None, sleep=None) 
             T.halo(fx, False)
         if own_lead:
             lead.close()
+    if lead is not None and getattr(lead, "demos", None):   # the user showed a step: offer to learn (learn_offer)
+        from .. import takeover as T
+        T.task_ended(lead.goal, lead.demos, r.get("ending", ""), "do_app")
     if ctx.cancelled() and r.get("ending") not in ("Finished",):
         r = dict(r, ok=False, ending="UserTookOver", detail="stopped by the user. " + r.get("detail", ""))
     if ctx.taught:

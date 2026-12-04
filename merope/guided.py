@@ -14,6 +14,10 @@ It stops:
   - when a turn ends with no waiting ring (the walkthrough is done) or after max_steps steps;
   - politely on time: after nudge_s she says once to take their time; after expire_s she lets it go.
 Config "guided": {"nudge_s": 120, "expire_s": 600, "max_steps": 12, "follow_wait_s": 20}.
+
+Box hand-off (BoxHandoff, merope/boxes): a sister working on a Linux box hits a sign-in, a code or a captcha and
+asks for the user's hands. Merope says it once, the box view opens on that screen with the card "Sign in here, then
+say done", and "done" (said, typed, or the card's Done button) gives the box back to the sister.
 """
 from __future__ import annotations
 
@@ -29,6 +33,61 @@ DEFAULTS = {"nudge_s": 120.0, "expire_s": 600.0, "max_steps": 12, "follow_wait_s
 NUDGE = "Take your time. Click the ringed spot when you're ready, and I'll show you the next step."
 EXPIRED = "I'll leave the walkthrough here. Say next when you want to carry on."
 LAST = "That's as many steps as I guide in one go. Ask me to carry on if there's more."
+HANDOFF_CARD = "Sign in here, then say done"
+HANDOFF_SAY = "{who} needs you on the {box} screen: {reason}. Do it there, then say done."
+DONEISH = re.compile(r"^\s*(ok(ay)?[,.]?\s+)?(i'?m\s+|i\s+am\s+|it'?s\s+|all\s+)?(done|finished|signed in|logged in)\b",
+                     re.I)
+
+
+class BoxHandoff:
+    """Open hand-offs by box name. begin() says it and keeps the card; "done" (or the card's button) ends it."""
+
+    def __init__(self, app, say=None):
+        self.app = app
+        self.say = say or (lambda text: _say_to(app, text))
+        self.open: dict[str, dict] = {}
+        self._lock = threading.RLock()
+
+    def begin(self, box: str, reason: str, who: str = "Your helper", end=None) -> dict:
+        card = {"box": box, "title": HANDOFF_CARD, "reason": (reason or "Please take over").strip()[:300],
+                "who": who or "Your helper", "since": time.time()}
+        with self._lock:
+            self.open[box] = dict(card, end=end)
+        self.say(HANDOFF_SAY.format(who=card["who"], box=box, reason=card["reason"].rstrip(".")))
+        return card
+
+    def close(self, box: str):
+        with self._lock:
+            self.open.pop(box, None)
+
+    def cards(self) -> list[dict]:
+        with self._lock:
+            return [{k: v for k, v in c.items() if k != "end"} for c in self.open.values()]
+
+    def on_user_text(self, text: str) -> bool:
+        """"done" while a box waits: give it back (the most recent one). True when it was used."""
+        with self._lock:
+            if not self.open or not DONEISH.match(str(text or "")):
+                return False
+            box, card = sorted(self.open.items(), key=lambda kv: kv[1]["since"])[-1]
+        end = card.get("end")
+        ok = False
+        try:
+            ok = bool(end()) if end else False
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+        self.close(box)
+        return ok or end is None
+
+
+def _say_to(app, text):
+    try:
+        if hasattr(app, "speak"):
+            app.speak(text)
+        elif hasattr(app, "log"):
+            app.log("merope", text)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
 
 
 class Guided:
@@ -62,6 +121,9 @@ class Guided:
         """The words of a turn (chat "user" event). A new request ends the walkthrough; "next" keeps it."""
         t = str(text or "").strip()
         if not t or t.startswith(PREFIX):
+            return
+        hb = getattr(self.app, "box_handoff", None)
+        if isinstance(hb, BoxHandoff) and hb.on_user_text(t):
             return
         with self._lock:
             if NEXTISH.match(t) and (self.goal or self.armed):
@@ -226,6 +288,7 @@ def _settle():
 def setup(app):
     g = Guided(app)
     app.guided = g
+    app.box_handoff = BoxHandoff(app)
     if hasattr(app, "add_mark_hook"):
         app.add_mark_hook(g.on_mark)
     app.on_fx_event(g.on_fx)

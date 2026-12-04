@@ -157,3 +157,5 @@ writes are refused there (nobody approved them).
 start_job {task, title?, agent?}, job_status {id?}, answer_job {id, answer}, stop_job {id}, retry_job {id} (also
 "keep going"), open_job_output {id} (asks), create_routine {title, task, every_minutes? | at | days + at | cron, tz?, watch?} (asks). Ids also
 match a title fragment.
+
+Agents can also work on a Linux box of their own instead of your screen: see agent-computers.

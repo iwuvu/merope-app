@@ -84,6 +84,19 @@ class AudioBackend(QObject):
 
     defaultInput = Property(str, _get_default_in, notify=devicesChanged)
 
+    def _get_bt_line(self):
+        return _audio.BT_SETTINGS_LINE
+
+    btLine = Property(str, _get_bt_line, constant=True)
+
+    def _get_bt_note(self):
+        try:
+            return _audio.mic_note(getattr(self.app, "cfg", {}) or {}, self.sd())
+        except Exception:  # noqa: BLE001
+            return ""
+
+    btNote = Property(str, _get_bt_note, notify=devicesChanged)
+
     # ---- mic test
     def _get_level(self):
         return self._level

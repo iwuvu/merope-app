@@ -591,7 +591,7 @@ SETTINGS_SECTIONS = [
     ("look", "Look & cursor", "cursor", "Her star, its drawings and the notch",
      ["cursor", "appearance"]),
     ("helpers", "Helpers & routines", "jobs", "Sisters who work in the background, and repeats",
-     ["agents", "routines"]),
+     ["agents", "boxes", "routines"]),
     ("connections", "Connections", "plug", "Apps, tools and your phone",
      ["integrations", "telegram"]),
     ("privacy", "Privacy & approvals", "privacy", "What she keeps, and when she asks first",

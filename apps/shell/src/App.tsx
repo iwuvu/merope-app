@@ -13,6 +13,7 @@ import { IslandView } from "@/alive/IslandView";
 import { AskView } from "@/alive/AskView";
 import { ChatView } from "@/alive/ChatView";
 import { VoiceView } from "@/alive/VoiceView";
+import { BoxView } from "@/box/BoxView";
 
 /**
  * Ctrl/Cmd+K inside any focused Merope window opens the palette. The *global* shortcut is
@@ -61,6 +62,7 @@ export function App({ view }: { view: ViewName }) {
         {view === "ask" && <AskView />}
         {view === "chat" && <ChatView />}
         {view === "voice" && <VoiceView />}
+        {view === "box" && <BoxView />}
       </TooltipProvider>
     </RpcContext.Provider>
   );

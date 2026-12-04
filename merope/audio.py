@@ -4,7 +4,10 @@ Devices are stored in config by name ("" = the Windows default), because indices
 plugged in. resolve_device() turns a name back into a sounddevice index, preferring the host API of the
 default device (Windows lists every device once per host API: MME, DirectSound, WASAPI, WDM-KS).
 """
+import json
 import re
+import subprocess
+import sys
 import threading
 import time
 
@@ -49,7 +52,16 @@ def list_devices(kind: str = "input", sd=None) -> list[dict]:
 # plays everything through the earbuds in call quality (muffled, mono). So: with no microphone picked, a wired /
 # USB / webcam mic is preferred over Bluetooth earbuds (PREFER_WIRED), and while Merope speaks the always-on
 # listener lets go of a Bluetooth mic (ClearVoice) so her voice comes back in full quality.
+# On top of that (listen_plan): the always-on listener (name listening, open mic) NEVER holds a Bluetooth mic open
+# in the background, because the headset then stays in hands-free mode and normal stereo sound goes silent for every
+# app. It listens on a non-Bluetooth mic when there is one; otherwise it pauses with a one-time notice and only
+# push-to-talk opens the Bluetooth mic, while the key is held.
 PREFER_WIRED = True
+BT_PAUSE_NOTICE = ("Your Bluetooth headset goes quiet while I listen, so I'll only listen while you hold {key}. "
+                   "Pick another mic in Settings to use my name.")
+BT_SETTINGS_LINE = ("Bluetooth headsets switch to call mode while their mic is open, and other sound goes quiet. So "
+                    "Merope never keeps a Bluetooth mic open in the background: she listens for her name on another "
+                    "mic (webcam or PC mic), or only while you hold the talk key.")
 _NOT_A_MIC = re.compile(r"sound mapper|stereo mix|primary sound capture|what u hear|wave out|loopback|steam streaming",
                         re.I)
 
@@ -73,6 +85,96 @@ def bt_products(sd=None) -> set[str]:
     return out
 
 
+# what the system itself says is Bluetooth (names alone miss "Microphone (A20 PRO)"); cached, cheap to ask often
+_probe = None                       # tests: lambda: {"Headset (A20 PRO Hands-Free)"}
+PROBE_TTL_S = 30.0
+_probe_cache = [0.0, frozenset()]
+_BTH = re.compile(r"\bBTH(HF|LE)?ENUM\b|\bBTHLE\b|BTHHFPAUDIO", re.I)
+_MM = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture"
+_P_DESC, _P_IFACE = "{a45c254e-df1c-4efd-8020-67d146a850e0},2", "{b3f8fa53-0004-438e-9003-51a46e139bfc},6"
+
+
+def _win_bt_names() -> set[str]:
+    """Windows: capture endpoints whose enumerator is the Bluetooth one (BTHENUM / BTHHFENUM / BTHLEENUM), as
+    "<description> (<interface>)", the way PortAudio names them: "Headset (A20 PRO Hands-Free)"."""
+    import winreg
+    out = set()
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _MM) as root:
+        i = 0
+        while True:
+            try:
+                guid = winreg.EnumKey(root, i)
+            except OSError:
+                break
+            i += 1
+            try:
+                with winreg.OpenKey(root, guid + "\\Properties") as pk:
+                    vals, j = {}, 0
+                    while True:
+                        try:
+                            n, v, _t = winreg.EnumValue(pk, j)
+                        except OSError:
+                            break
+                        j += 1
+                        if isinstance(v, str):
+                            vals[n] = v
+            except OSError:
+                continue
+            if any(_BTH.search(v) for v in vals.values()):
+                desc, iface = vals.get(_P_DESC, ""), vals.get(_P_IFACE, "")
+                for n in (f"{desc} ({iface})" if desc and iface else "", iface):
+                    if n:
+                        out.add(n)
+    return out
+
+
+def _mac_bt_names() -> set[str]:
+    """macOS: CoreAudio devices whose transport type is Bluetooth / Bluetooth LE (system_profiler reads it)."""
+    r = subprocess.run(["system_profiler", "SPAudioDataType", "-json"], capture_output=True, text=True, timeout=8)
+    out = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            t = str(x.get("coreaudio_device_transport") or "")
+            if "bluetooth" in t.lower() and x.get("_name"):
+                out.add(str(x["_name"]))
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(json.loads(r.stdout or "{}"))
+    return out
+
+
+def bt_endpoint_names() -> frozenset:
+    if _probe is not None:
+        return frozenset(_probe())
+    now = time.monotonic()
+    if _probe_cache[0] and now - _probe_cache[0] < PROBE_TTL_S:
+        return _probe_cache[1]
+    try:
+        names = _win_bt_names() if sys.platform == "win32" else _mac_bt_names() if sys.platform == "darwin" else set()
+    except Exception:  # noqa: BLE001 - no registry / no system_profiler: the name rules still apply
+        names = set()
+    _probe_cache[:] = [now, frozenset(names)]
+    return _probe_cache[1]
+
+
+def _probe_says_bt(name: str) -> bool:
+    n = name.strip().lower()
+    inner = _inner(name).lower()          # "Headset (A20 PRO)" -> "a20 pro", the interface "A20 PRO Hands-Free"
+    for b in bt_endpoint_names():
+        b = b.strip().lower()
+        if n == b or (len(n) >= 8 and (b.startswith(n) or n.startswith(b))):    # MME cuts names at 31 characters
+            return True
+        if len(inner) >= 4 and inner != n:
+            bi = _inner(b)
+            if any(x == inner or x.startswith(inner + " ") for x in (b, bi)):
+                return True
+    return False
+
+
 def _inner(name: str) -> str:
     m = re.search(r"\((.+?)\)?\s*$", name or "")
     return (m.group(1) if m else name or "").strip()
@@ -82,6 +184,8 @@ def is_bluetooth(name: str | None, sd=None, products=None) -> bool:
     if not name:
         return False
     if re.search(r"hands-?free|bthhfenum|bluetooth", name, re.I):
+        return True
+    if _probe_says_bt(name):
         return True
     inner = _inner(name)
     if len(inner) < 4:
@@ -111,10 +215,49 @@ def wired_alternative(sd=None):
     return None
 
 
+def picked_input(cfg: dict) -> str:
+    """The microphone picked in Settings, "" for auto (the system default, non-Bluetooth preferred)."""
+    p = str(((cfg or {}).get("audio") or {}).get("input_device") or "").strip()
+    return "" if p.lower() in ("auto", "default") else p
+
+
+def listen_plan(cfg: dict, sd=None) -> dict:
+    """Which mic the always-on listener may hold open. {"device": name to open (None = auto), "bt": the Bluetooth
+    mic it keeps closed ("" when none is involved), "paused": True when the only mic is Bluetooth}."""
+    sd = sd or _sd()
+    picked = picked_input(cfg)
+    devs = list_devices("input", sd)
+    products = bt_products(sd)
+    if picked:
+        if not is_bluetooth(picked, sd, products):
+            return {"device": picked, "bt": "", "paused": False}
+        bt = picked
+    else:
+        default = next((d for d in devs if d["default"]), None)
+        if default is None or not is_bluetooth(default["name"], sd, products):
+            return {"device": None, "bt": "", "paused": False}
+        bt = default["name"]
+    alt = next((d for d in devs if not _NOT_A_MIC.search(d["name"]) and not is_bluetooth(d["name"], sd, products)),
+               None)
+    if alt is not None:     # auto: resolve_device(None) opens this same non-Bluetooth mic (wired_alternative)
+        return {"device": alt["name"] if picked else None, "bt": bt, "paused": False}
+    return {"device": None, "bt": bt, "paused": True}
+
+
+def bt_pause_notice() -> str:
+    return BT_PAUSE_NOTICE.format(key="Right Option" if sys.platform == "darwin" else "Right Ctrl")
+
+
 def mic_note(cfg: dict, sd=None) -> str:
     """One line for Settings: which mic is used and what that does to Bluetooth earbuds."""
     try:
         sd = sd or _sd()
+        plan = listen_plan(cfg, sd)
+        if plan["bt"] and plan["paused"]:
+            return bt_pause_notice()
+        if plan["bt"] and plan["device"]:
+            return (f"Listening for my name on {plan['device']}, so your Bluetooth headset keeps full sound. "
+                    "Push-to-talk uses the headset while you hold the key.")
         picked = (cfg.get("audio") or {}).get("input_device") or ""
         if not picked and PREFER_WIRED:
             alt = wired_alternative(sd)
@@ -179,19 +322,62 @@ def rms(data: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(data)))) if data.size else 0.0
 
 
+# A sounddevice stream keeps its CFFI callback in a reference cycle with itself and has no __del__. A stream that is
+# dropped while PortAudio still runs it is freed by the garbage collector some time later (often on the audio thread
+# itself, "Garbage-collecting <no Python frame>"), and the next callback jumps into freed memory: a native crash
+# (data/crash.log 4 Dec 2026, 0xc0000096). So every stream is closed before it is let go, under one lock per owner,
+# and one whose stop/close failed (it may still be calling back) is kept here for the life of the process.
+_unclosed: list = []
+
+
+def close_stream(s) -> bool:
+    """stop() + close() a sounddevice stream; True when closed. A stream that refuses is kept alive in _unclosed."""
+    if s is None:
+        return True
+    try:
+        s.stop()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        s.close()
+        return True
+    except Exception:  # noqa: BLE001
+        _unclosed.append(s)
+        return False
+
+
+def _open_started(sd, dev, **kw):
+    """open_input() + start(); a stream that won't start is closed, never dropped while open."""
+    s = open_input(sd, dev, **kw)
+    try:
+        s.start()
+    except BaseException:
+        close_stream(s)
+        raise
+    return s
+
+
 # ================================================================================================ shared input
+class BluetoothOnly(RuntimeError):
+    """A background listener would have had to hold a Bluetooth mic open (the headset's sound goes quiet)."""
+
+
 class InputHub:
     """One 16 kHz mono input stream that several readers share (name listening + push-to-talk + dictation), so
     the microphone is opened once. Subscribers get the sounddevice callback signature fn(data, frames, t, status)
-    with data shaped (frames, 1). Blocks are BLOCK samples (32 ms: one Silero VAD frame)."""
+    with data shaped (frames, 1). Blocks are BLOCK samples (32 ms: one Silero VAD frame).
+    background=True (the always-on listener): never keep a Bluetooth mic open; start() closes it again and raises
+    BluetoothOnly (open_input can fall back to the default device, which may be the headset)."""
     BLOCK = 512
 
-    def __init__(self, device: str | None = None, sd=None, open_stream=True):
+    def __init__(self, device: str | None = None, sd=None, open_stream=True, background: bool = False):
+        self.background = bool(background)
         self.device = device or None
         self._sd = sd
         self._subs: dict[int, object] = {}
         self._next = 1
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()     # the subscribers (taken on the audio thread: never held long)
+        self._life = threading.RLock()    # open / close / hold / release: one thread at a time (see close_stream)
         self._stream = None
         self.open_stream = open_stream   # tests: False, then feed() blocks by hand
         self.error = ""
@@ -209,48 +395,62 @@ class InputHub:
             return False
 
     def start(self):
-        if not self.open_stream or self._stream is not None:
-            return
-        sd = self._sd or _sd()
-        dev = resolve_device(self.device, "input", sd)
-        try:
-            self._stream = open_input(sd, dev, samplerate=RATE, channels=1, dtype="float32", blocksize=self.BLOCK,
-                                      callback=self.feed)
-        except NoMicrophone as e:
-            self.error = str(e)
-            raise
-        self._stream.start()
-        self.error = ""
-        try:
-            self.opened_name = str(sd.query_devices(self._stream.device)["name"])
-        except Exception:  # noqa: BLE001
-            self.opened_name = self.device or ""
+        with self._life:
+            if not self.open_stream or self._stream is not None:
+                return
+            sd = self._sd or _sd()
+            dev = resolve_device(self.device, "input", sd)
+            try:
+                s = _open_started(sd, dev, samplerate=RATE, channels=1, dtype="float32", blocksize=self.BLOCK,
+                                  callback=self.feed)
+            except NoMicrophone as e:
+                self.error = str(e)
+                raise
+            try:
+                name = str(sd.query_devices(s.device)["name"])
+            except Exception:  # noqa: BLE001
+                name = self.device or ""
+            if self.background and is_bluetooth(name, sd):
+                close_stream(s)
+                self.error = f"{name} is a Bluetooth mic: not kept open in the background"
+                raise BluetoothOnly(self.error)
+            self._stream = s
+            self.error = ""
+            self.opened_name = name
 
     def hold(self):
         """Close the stream but keep the subscribers (release() reopens it)."""
-        if self._stream is not None:
-            self.held = True
-            self.stop()
+        with self._life:
+            if self._stream is not None:
+                self.held = True
+                self.stop()
 
     def release(self):
-        if self.held:
-            self.held = False
-            if self._stream is None:
-                self.start()
+        with self._life:
+            if self.held:
+                self.held = False
+                if self._stream is None:
+                    self.start()
 
     def stop(self):
-        s, self._stream = self._stream, None
-        if s is not None:
-            try:
-                s.stop()
-                s.close()
-            except Exception:  # noqa: BLE001
-                pass
+        with self._life:
+            s, self._stream = self._stream, None
+            close_stream(s)
 
     def restart(self, device: str | None = None):
-        self.stop()
-        self.device = device or None
-        self.start()
+        with self._life:
+            self.stop()
+            self.device = device or None
+            self.start()
+
+    def revive(self) -> bool:
+        """Reopen the mic when it stopped by itself (gone, re-plugged) and nobody is holding it: the check and the
+        reopen are one step, so it can't race ClearVoice giving the mic back (two streams, one dropped running)."""
+        with self._life:
+            if not self.open_stream or self.held or self.running:
+                return False
+            self.restart(self.device)
+            return True
 
     def subscribe(self, fn) -> int:
         with self._lock:
@@ -392,6 +592,13 @@ def refresh_devices() -> bool:
     Called after a silent recording; the next push-to-talk opens the current default device."""
     sd = _sd()
     hub = _shared
+    if hub is not None:
+        with hub._life:     # nobody opens the hub's stream while PortAudio is down
+            return _refresh(sd, hub)
+    return _refresh(sd, None)
+
+
+def _refresh(sd, hub) -> bool:
     was = bool(hub is not None and hub.running)
     try:
         if hub is not None:
@@ -418,6 +625,7 @@ class Recorder:
         self._last_level = 0.0
         self._chunks: list[np.ndarray] = []
         self._lock = threading.Lock()
+        self._life = threading.RLock()    # start / stop from the key hook, tap-to-talk and dictation threads
         self._stream = None
         self.on_chunk = None  # called with every audio block (merope/pending.py spools it to disk)
 
@@ -434,23 +642,37 @@ class Recorder:
             self.on_level(rms(data[:, 0]))
 
     def start(self):
-        if self._stream:
-            return
-        self._chunks = []
-        hub = shared()
-        if hub is not None and hub.running and hub.matches(self.device):
-            self._stream = _HubTap(hub, self._cb)   # the name listener already has the mic open: share it
-            return
-        sd = _sd()
-        dev = resolve_device(self.device, "input", sd)
-        self._stream = open_input(sd, dev, samplerate=RATE, channels=1, dtype="float32", callback=self._cb)
-        self._stream.start()
+        with self._life:
+            if self._stream:
+                return
+            self._chunks = []
+            hub = shared()
+            if hub is not None and hub.running and hub.matches(self.device):
+                self._stream = _HubTap(hub, self._cb)   # the name listener already has the mic open: share it
+                return
+            sd = _sd()
+            dev = resolve_device(self.device, "input", sd)
+            self._stream = _open_started(sd, dev, samplerate=RATE, channels=1, dtype="float32", callback=self._cb)
+
+    def peek(self, max_s: float | None = None) -> np.ndarray:
+        """The audio recorded so far (the last max_s seconds), without stopping: dictation's live transcript."""
+        with self._lock:
+            chunks = list(self._chunks)
+        if not chunks:
+            return np.zeros(0, dtype=np.float32)
+        a = np.concatenate(chunks)
+        if max_s:
+            a = a[-int(RATE * max_s):]
+        return a
 
     def stop(self) -> np.ndarray:
-        if not self._stream:
+        with self._life:
+            s, self._stream = self._stream, None
+        if not s:
             return np.zeros(0, dtype=np.float32)
-        self._stream.stop()
-        self._stream.close()
-        self._stream = None
+        if isinstance(s, _HubTap):
+            s.stop()
+        else:
+            close_stream(s)
         with self._lock:
             return np.concatenate(self._chunks) if self._chunks else np.zeros(0, dtype=np.float32)

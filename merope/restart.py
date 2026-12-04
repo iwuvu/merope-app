@@ -53,10 +53,20 @@ def _is_merope(p) -> bool:
         cl = " ".join(p.cmdline())
         name = p.name().lower()
         if sys.platform != "win32":   # macOS: python3, python3.11, Python (the framework build)
+            from .mac_identity import is_host_process   # or Python inside Merope.app's host (named Merope)
+            if is_host_process(p.name(), _exe(p), p.cmdline()):
+                return True
             return name.startswith("python") and any(m in cl for m in MARKERS)
         return name in ("python.exe", "pythonw.exe") and any(m in cl for m in MARKERS)
     except Exception:  # noqa: BLE001
         return False
+
+
+def _exe(p) -> str:
+    try:
+        return p.exe() or ""
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def other_instances() -> list:
@@ -223,7 +233,8 @@ def _mac_app_path() -> str:
 def restart_now():
     """Save the state and hand over to a detached helper (this may run inside a Merope job, which dies with Merope)."""
     st = save_state("self-restart")
-    subprocess.Popen([sys.executable, "-m", "merope.restart", "--finish"], cwd=ROOT, **_DETACH,
+    from .mac_identity import python_cmd   # Mac: through Merope.app's host, keeping her identity
+    subprocess.Popen(python_cmd() + ["-m", "merope.restart", "--finish"], cwd=ROOT, **_DETACH,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     print(f"restarting Merope; {len(st['jobs'])} job(s) saved for resume")
 

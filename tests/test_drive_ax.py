@@ -170,9 +170,28 @@ class App:
         pass
 
 
+class FakeAsks:
+    """A fake askuser.Asks: a "Your turn" card is recorded and answered Stop at once, so a test never waits on a
+    real prompt."""
+
+    def __init__(self):
+        self.asked = []
+
+    def ask(self, question, options=(), cancelled=None, *a, **k):
+        self.asked.append(question)
+        return drive.STOP
+
+    def answer(self, text):
+        return False
+
+
 def make(app, p=None, goal="press Send in the editor"):
     d = drive.Driver(app, goal, 6, lambda: False, "press send")
     d.p = p or FakePlat()
+    # the never-list looks at the window under a pixel / in front: answer for the fake screen, not the real desktop
+    d.point_ident = lambda x, y: {}
+    d.never_ident = lambda w: {}
+    d.asker = FakeAsks()
     d.vlog = V.StepLog("t-" + str(id(d)), Path(tempfile.mkdtemp()))
     d.focus_info = lambda: {"ok": False}
     return d

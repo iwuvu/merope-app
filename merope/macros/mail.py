@@ -11,10 +11,12 @@ import mimetypes
 import re
 from pathlib import Path
 
-from . import failed, finished, macro_consent
+from .. import effects as E
+from . import failed, finished, macro_consent, unsure_consent
 from .files import resolve_file
 
 NAME = "mail"
+TOOL = "mail.send_with_attachment"
 MAX_BYTES = 20 * 1024 * 1024
 _mail_factory = None  # tests: lambda: FakeMail()
 
@@ -54,15 +56,29 @@ def a_send_with_attachment(ctx, args):
         return finished(ev, "draft saved (not sent)")
     said = ctx.user_text.lower()
     asked = "send" in said and to.split("@")[0].lower() in said
-    ok, how = macro_consent(ctx, "send", f"Send this email to {to}?",
+    # the effects ledger: Merope stopped in the middle of this exact email before -> ask, never resend on its own
+    pargs = {"to": to.lower(), "subject": subject, "file": str(path), "body": body, "cc": str(args.get("cc") or "")}
+    led = E.voice_ledger()
+    unsure = E.voice_pending(led, TOOL, pargs) if led is not None else None
+    question = E.voice_question(unsure, TOOL) if unsure else f"Send this email to {to}?"
+    consent = (lambda c, _cat, t, d, **_k: unsure_consent(c, t, d)) if unsure else macro_consent
+    ok, how = consent(ctx, "send", question,
                             f"Subject: {subject}\nAttachment: {path}\n\n{body[:600]}", allow_label="Send",
-                            preapproved="your request is the approval" if asked else "")
+                            preapproved="your request is the approval" if asked and not unsure else "")
     if not ok:
         return failed(f"not sent: {how}. The draft is in your Drafts folder.", evidence=ev, ending="SafetyStop")
+    k, why = E.voice_begin(TOOL, pargs, "send", ask=lambda _q: True, via="mail")    # asked just above
+    if why:
+        return failed(f"{why}. The draft is in your Drafts folder.", evidence=ev, ending="SafetyStop")
     try:
         m.send(msg)
     except Exception as e:  # noqa: BLE001
+        E.voice_end(k, False, f"the server refused it: {e}")
         return failed(f"the server refused to send it: {e}. The draft is still in Drafts.", evidence=ev)
+    except BaseException:
+        E.voice_end(k, None, "stopped while sending")
+        raise
+    E.voice_end(k, True, f"SMTP server accepted it for {to}")
     ev.append(f"SMTP server accepted the message for {to} ({how})")
     return finished(ev, f"sent to {to}")
 

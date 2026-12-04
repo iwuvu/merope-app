@@ -10,6 +10,7 @@ Merope's signals already exist; this module only listens and folds them into one
     consent / question cards (ConsentQueue)  -> waiting_for_you (+ approval.request / approval.closed)
     chat "end" / "error" events, jobs ending -> done / error for a moment
     quiet hours (proactive.quiet_hours)      -> sleeping
+    her mood (merope/mood.py, app.mood)      -> mood (optional: calm/focused/pleased/apologetic/tired)
     the pointer (plat cursor_pos)            -> cursor, only while a shell view window is visible
 
 It also mirrors chat lines as `chat.message` (streaming: same id, growing text) and routes the shell's
@@ -27,6 +28,7 @@ import traceback
 import uuid
 from typing import Any, Callable
 
+MOODS = ("calm", "focused", "pleased", "apologetic", "tired")      # merope/mood.py (schema: e.face.state.mood)
 STATES = ("idle", "listening", "thinking", "speaking", "working", "waiting_for_you", "done", "error", "sleeping")
 HZ = 30
 TICK_S = 1.0 / HZ
@@ -37,7 +39,7 @@ QUIET_CHECK_S = 30.0
 MONITORS_TTL_S = 5.0
 MIC_GAIN = 4.0              # speech RMS ~0.02-0.25 -> 0..1
 AMP_GAIN = 3.0
-JOB_STATUS = {"Queued": "queued", "Working": "working", "NeedsYou": "needs_you", "Done": "done",
+JOB_STATUS = {"Queued": "queued", "Working": "working", "NeedsYou": "needs_you", "Done": "done", "Check": "needs_you",
               "Failed": "failed", "Stopped": "stopped"}
 APP_STATE = {"listening": "listening", "transcribing": "thinking", "thinking": "thinking", "speaking": "speaking",
              "error": "error", "working": "working", "idle": "idle"}
@@ -67,13 +69,14 @@ class FaceBus:
     def __init__(self, broadcast: Callable[[str, dict], None] | None = None,
                  has_clients: Callable[[], bool] | None = None, clock: Callable[[], float] = time.monotonic,
                  cursor_fn: Callable[[], tuple | None] | None = None, quiet_fn: Callable[[], bool] | None = None,
-                 speaker: Any = None):
+                 speaker: Any = None, mood_fn: Callable[[], str] | None = None):
         self.broadcast = broadcast or (lambda m, p: None)
         self.has_clients = has_clients or (lambda: False)
         self.clock = clock
         self.cursor_fn = cursor_fn
         self.quiet_fn = quiet_fn
         self.speaker = speaker
+        self.mood_fn = mood_fn
         self.app: Any = None
         self.lock = threading.RLock()
         self.app_state = "idle"
@@ -95,6 +98,8 @@ class FaceBus:
         self._thread: threading.Thread | None = None
         self._answer: Callable[[str, str], bool] | None = None
         self._ask: Callable[[str], None] | None = None
+        self.extra_handlers: dict[str, Callable[[dict], Any]] = {}   # other plugins' shell requests (merope/boxes)
+        self.orch: Any = None
 
     # ------------------------------------------------------------------ wiring
     @property
@@ -129,10 +134,13 @@ class FaceBus:
                 traceback.print_exc()
             self._answer = lambda rid, verdict: _answer_card(cq, rid, verdict)
         self._ask = lambda text: _ask(app, text)
+        self._app = lambda: app
         if self.quiet_fn is None:
             self.quiet_fn = lambda: _quiet_hours(app)
         if self.cursor_fn is None:
             self.cursor_fn = _Cursor().normalized
+        if self.mood_fn is None:
+            self.mood_fn = lambda: _mood(app)
         self.hook_jobs()
         return self
 
@@ -223,6 +231,10 @@ class FaceBus:
                 self.jobs[jid] = {"id": jid, "sister": str(j.get("agent") or "sister"),
                                   "title": str(j.get("title") or "")[:120], "status": status,
                                   "t": now if (old is None or old["status"] != status) else old["t"]}
+                if j.get("where") in ("pc", "linux"):      # which computer she works on (merope/boxes)
+                    self.jobs[jid]["where"] = j["where"]
+                    if j["where"] == "linux" and j.get("box"):
+                        self.jobs[jid]["box"] = str(j["box"])[:40]
             for jid in list(self.jobs):
                 if jid not in seen:
                     del self.jobs[jid]
@@ -333,6 +345,15 @@ class FaceBus:
             self._quiet = (ok, now)
         return ok
 
+    def _mood(self) -> str:
+        if self.mood_fn is None:
+            return ""
+        try:
+            m = str(self.mood_fn() or "")
+        except Exception:  # noqa: BLE001
+            return ""
+        return m if m in MOODS else ""
+
     def snapshot(self) -> dict:
         now = self.clock()
         speaking, amp, word = self._speaker_now()
@@ -340,7 +361,8 @@ class FaceBus:
             for jid in [j for j, v in self.jobs.items()
                         if v["status"] in ("done", "failed", "stopped") and now - v["t"] > JOB_KEEP_S]:
                 del self.jobs[jid]
-            jobs = [{k: v[k] for k in ("id", "sister", "title", "status")} for v in self.jobs.values()]
+            jobs = [{k: v[k] for k in ("id", "sister", "title", "status", "where", "box") if k in v}
+                    for v in self.jobs.values()]
             live = [j for j in jobs if j["status"] in ("queued", "working")]
             needs = [j for j in jobs if j["status"] == "needs_you"]
             st = self.app_state
@@ -377,6 +399,9 @@ class FaceBus:
                     face["word"] = word
             if jobs:
                 face["jobs"] = jobs
+        mood = self._mood()
+        if mood:
+            face["mood"] = mood
         if self.views_visible and self.cursor_fn is not None:
             try:
                 c = self.cursor_fn()
@@ -424,16 +449,31 @@ class FaceBus:
         if method == "face.hello":
             self.client_connected()
             return {"ok": True}
+        if method == "view.show":
+            view = str(params.get("view") or "")
+            if view not in ("island", "ask", "chat", "voice"):
+                raise ValueError("view must be island, ask, chat or voice")
+            from . import web_shell
+            app = self._app() if callable(getattr(self, "_app", None)) else None
+            return {"ok": bool(app is not None and web_shell.take(app, view))}
         raise KeyError(method)
 
     def register(self, orch) -> FaceBus:
         """Plug into an Orchestrator: its broadcast/clients, its request table, its connect hook."""
         self.broadcast = orch.broadcast
         self.has_clients = lambda: bool(orch.clients)
-        for m in ("approval.answer", "ask.send", "face.hello"):
+        for m in ("approval.answer", "ask.send", "face.hello", "view.show"):
             orch.handlers[m] = lambda p, m=m: self.handle(m, p)
+        orch.handlers.update(self.extra_handlers)
         orch.on_connect.append(self.client_connected)
+        self.orch = orch
         return self
+
+    def add_handler(self, method: str, fn: Callable[[dict], Any]):
+        """Another plugin's shell request (box.list, ...): served now if the Orchestrator is up, else on register."""
+        self.extra_handlers[method] = fn
+        if self.orch is not None:
+            self.orch.handlers[method] = fn
 
 
 # ---------------------------------------------------------------------------------------------- helpers
@@ -468,6 +508,11 @@ def _ask(app, text: str):
         app.ask(text, typed=True, source="shell")
     except TypeError:
         app.ask(text)
+
+
+def _mood(app) -> str:
+    mood = getattr(app, "mood", None)
+    return mood.current() if mood is not None else ""
 
 
 def _quiet_hours(app) -> bool:

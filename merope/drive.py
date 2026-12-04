@@ -1404,6 +1404,8 @@ class Driver:
                 self.blocker.on_user = None
                 self.blocker.stop()
                 self.blocker = None
+            if self.lead is not None and self.lead.demos:   # the user did part of it: offer to learn (learn_offer)
+                T.task_ended(self.goal, self.lead.demos, getattr(self, "ending", ""), "drive")
 
     def _run(self) -> str:
         app = self.app

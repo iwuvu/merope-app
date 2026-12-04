@@ -683,6 +683,17 @@ class MacPlatform(Platform):
         opts = Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements
         return list(Q.CGWindowListCopyWindowInfo(opts, Q.kCGNullWindowID) or [])
 
+    def screen_looks_blind(self) -> bool:  # pragma: no cover - macOS only
+        """True when a screenshot now can only show the wallpaper (no Screen Recording for this process: macOS
+        hides every other app's window name). Pure test: mac_screen_perm.looks_blind."""
+        from .. import mac_screen_perm
+        if Quartz is None:
+            return False
+        try:
+            return mac_screen_perm.looks_blind(self._windows_info(), own_pids=(os.getpid(),))
+        except Exception:  # noqa: BLE001
+            return False
+
     def _window_from_info(self, d, scr=None) -> Window:  # pragma: no cover - macOS only
         b = d.get("kCGWindowBounds") or {}
         rect = self._rect_px(b.get("X", 0), b.get("Y", 0), b.get("Width", 0), b.get("Height", 0), scr)
@@ -1308,9 +1319,13 @@ class MacPlatform(Platform):
             return {"accessibility": False, "screen_recording": False, "input": False}
         out = {"accessibility": self._ax_trusted(False)}
         try:
-            out["screen_recording"] = bool(Quartz.CGPreflightScreenCaptureAccess())
+            pre = bool(Quartz.CGPreflightScreenCaptureAccess())
         except AttributeError:  # macOS < 10.15 has no screen recording gate
-            out["screen_recording"] = True
+            pre = True
+        # preflight can say "no" on newer macOS while access is on: mac_screen_perm then asks Merope.app's host
+        # (SCShareableContent), but only after the system was asked once
+        from .. import mac_screen_perm
+        out["screen_recording"] = mac_screen_perm.screen_state(pre) == "granted"
         try:
             out["input"] = bool(Quartz.CGPreflightListenEventAccess())  # Input Monitoring (event taps)
         except AttributeError:

@@ -2,12 +2,109 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "1.7.0",
+      "date": "2026-12-04",
+      "summary": "Jobs prove they're done and never double-send, Linux agent computers, learned skills replay without the AI, and Bluetooth headsets stop going silent.",
+      "permissions": [
+        "os.microphone",
+        "windows.uia",
+        "macos.accessibility"
+      ],
+      "try_this_now": [
+        {
+          "label": "Check my jobs' proof",
+          "prompt": "Which of my jobs need a look, and why?",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Review my skills",
+          "prompt": "Walk me through your skill suggestions.",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Read her journal",
+          "prompt": "What did you write in your journal today?",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Watch me, then learn",
+          "prompt": "Watch me do this, then learn it.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": [
+        {
+          "title": "Jobs prove they're done",
+          "text": "Done only with proof; otherwise \"Needs a look\" with the reason. Sends are never repeated after a crash."
+        },
+        {
+          "title": "Agent computers",
+          "text": "Pair a Linux box and your sisters do web and research jobs there; watch it or take over for logins."
+        },
+        {
+          "title": "Bluetooth headsets stay in stereo",
+          "text": "She never holds a Bluetooth mic open in the background, so your other sound keeps playing."
+        },
+        {
+          "title": "Skills replay without the AI",
+          "text": "A task she learned from you runs step by step, checking each step before acting, and only asks the AI from a step that fails."
+        },
+        {
+          "title": "Dictation that fits the field",
+          "text": "Your words suit where you type, she never types into or reads password fields, and she learns your spelling when you fix her words."
+        },
+        {
+          "title": "Her private journal",
+          "text": "A few lines about each day, on the Memory page or by asking 'what did you write in your journal today?'. It never leaves your computer."
+        }
+      ]
+    },
+    {
+      "version": "1.6.4",
+      "date": "2026-12-04",
+      "summary": "Merope gets her own browser window with a pointer you can see, an optional Chrome extension that works in your own tabs, and on a Mac she shows up as Merope and says when she can't see your screen.",
+      "permissions": [
+        "macos.screen_recording"
+      ],
+      "try_this_now": [
+        {
+          "label": "Open her browser",
+          "prompt": "Open your own browser window and go to the Wikipedia front page.",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Pair the Chrome extension",
+          "prompt": "Help me pair the Chrome extension.",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Can you see my screen?",
+          "prompt": "Can you see my screen right now?",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": [
+        {
+          "title": "Her own browser",
+          "text": "She works in her own Chrome or Edge window with its own profile, a \"Merope is using this window\" banner and her pointer drawn in the page, so your mouse stays free. No new permissions."
+        },
+        {
+          "title": "Chrome extension (optional)",
+          "text": "Pair it with a one-time code and she works in your tabs inside a Merope tab group, only on tabs you hand her. No new OS permissions."
+        },
+        {
+          "title": "Merope on a Mac",
+          "text": "Privacy lists now say Merope, not Python, and without Screen Recording she tells you she can't see the screen instead of describing the wallpaper. Needs Screen Recording."
+        }
+      ]
+    },
+    {
       "version": "1.6.3",
       "date": "2026-12-04",
       "summary": "Merope has a living face, meeting notes with your consent, 3D models you can turn and click, Google Docs and Sheets, and safer updates.",
       "permissions": [
-        "Microphone and system sound, only while meeting notes run",
-        "Google sign-in again, for Docs and Sheets"
+        "os.microphone",
+        "macos.screen_recording"
       ],
       "try_this_now": [
         {
@@ -24,9 +121,31 @@
           "label": "Ask about Merope",
           "prompt": "How do I change your voice?",
           "action_id": "prompt.send"
+        },
+        {
+          "label": "Write in a Google Doc",
+          "prompt": "In my Google Doc \"Weekend plan\", add a packing list for Salalah.",
+          "action_id": "prompt.send"
         }
       ],
-      "highlights": []
+      "highlights": [
+        {
+          "title": "Meeting notes",
+          "text": "\"Take notes of this meeting\" asks first, then keeps rolling notes; \"stop notes\" ends them. Needs the microphone, and Screen Recording on a Mac for the call's sound."
+        },
+        {
+          "title": "3D models and paper cards",
+          "text": "Turn, flick and zoom 3D models and click a part to hear about it; her notes become a card you can drag, pin, copy or save. No new permissions."
+        },
+        {
+          "title": "Google Docs and Sheets",
+          "text": "She reads, writes and fills them with your own Google sign-in and shows what she'll write first. Needs a fresh Google sign-in if you signed in before."
+        },
+        {
+          "title": "Safer updates and kill switches",
+          "text": "Pick the stable or beta channel, a bad update rolls itself back, and risky features can be switched off without a new version. No new permissions."
+        }
+      ]
     },
     {
       "version": "1.6.2",
@@ -43,15 +162,44 @@
           "label": "Review memory",
           "prompt": "Walk me through your memory suggestions.",
           "action_id": "prompt.send"
+        },
+        {
+          "label": "Bring memories over",
+          "prompt": "Help me bring my memories over from another assistant.",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Show a photo",
+          "prompt": "Show me a photo of a red panda.",
+          "action_id": "prompt.send"
         }
       ],
-      "highlights": []
+      "highlights": [
+        {
+          "title": "Sisters work as a team",
+          "text": "\"Make me a team for X\" shows a plan you can change, start or undo, and each sister keeps a diary you can open from the dock. No new permissions."
+        },
+        {
+          "title": "Memory you approve",
+          "text": "A nightly tidy suggests fixes you approve one by one (\"walk me through them\"), every change can be undone, and you can import memories from another assistant. No new permissions."
+        },
+        {
+          "title": "Photos and Replay",
+          "text": "Answers can carry free Wikimedia photos with credit, and drawn answers have a Replay button. No new permissions."
+        },
+        {
+          "title": "Opt-in: apps' own pages",
+          "text": "WhatsApp, Teams and Discord can be driven through their own page; it is off until you turn it on, and she asks before reopening an app. No new OS permissions."
+        }
+      ]
     },
     {
       "version": "1.6.1",
       "date": "2026-12-04",
       "summary": "Simpler settings and tray, an Ask Merope bar (Ctrl+Alt+Space), tap to talk, smarter routines with a morning brief, and safer screen control.",
-      "permissions": [],
+      "permissions": [
+        "os.microphone"
+      ],
       "try_this_now": [
         {
           "label": "Open the Ask bar",
@@ -62,15 +210,42 @@
           "label": "Make a weekday routine",
           "prompt": "Every weekday at 8, tell me what needs me today.",
           "action_id": "prompt.send"
+        },
+        {
+          "label": "Tap to talk",
+          "prompt": "How does tap to talk work?",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Apps she never drives",
+          "prompt": "Which apps will you never drive for me?",
+          "action_id": "prompt.send"
         }
       ],
-      "highlights": []
+      "highlights": [
+        {
+          "title": "Tap to talk",
+          "text": "Tap the talk key (Right Ctrl by default), speak, and she sends when you stop; holding still works. Needs the microphone."
+        },
+        {
+          "title": "Routines that watch, and a morning brief",
+          "text": "Routines run on a schedule or when a page, file, folder, inbox or command changes, and \"What needs me today?\" gives the short brief. No new permissions."
+        },
+        {
+          "title": "The never-list",
+          "text": "She never drives terminals, password managers or system settings; she hands you that one step instead. No new permissions."
+        }
+      ]
     },
     {
       "version": "1.6.0",
       "date": "2026-12-04",
       "summary": "Say 'watch me' and show Merope a task once; sisters ask before risky steps (also on Telegram), results come back as short asides, and you can talk over her.",
-      "permissions": [],
+      "permissions": [
+        "macos.accessibility",
+        "macos.input_monitoring",
+        "windows.uia"
+      ],
       "try_this_now": [
         {
           "label": "Teach her a task",
@@ -81,9 +256,32 @@
           "label": "Link WhatsApp",
           "prompt": "Help me link WhatsApp so messages send properly.",
           "action_id": "prompt.send"
+        },
+        {
+          "label": "Approve from my phone",
+          "prompt": "Turn on Telegram approvals for when I'm away.",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "See waiting approvals",
+          "prompt": "What approvals are waiting for me?",
+          "action_id": "prompt.send"
         }
       ],
-      "highlights": []
+      "highlights": [
+        {
+          "title": "Watch me, then she does it",
+          "text": "Say \"watch me\", do the task, then say done or press Esc, and she saves it as a skill after asking you. Needs Accessibility and Input Monitoring on a Mac, UI Automation on Windows."
+        },
+        {
+          "title": "Helpers ask while they work",
+          "text": "A sister's risky step shows its exact command on a card: Allow once, Always or Deny, and no answer in 10 minutes means no. No new permissions."
+        },
+        {
+          "title": "Approve from your phone",
+          "text": "Turn on Settings > Telegram > approvals and away-from-desk cards come to Telegram: reply 1 to allow, 2 to deny. Needs your Telegram bot linked."
+        }
+      ]
     },
     {
       "version": "1.5.19",

@@ -334,9 +334,23 @@ class ClaudeCodeCLI:
     MAX_WARM = 3
     _sync = False           # tests: start standbys inline instead of on a thread
 
+    @staticmethod
+    def _prompt_file(text):
+        """The system prompt as a file: on Windows a command line is capped at 32,767 characters (WinError 206), and
+        her prompt (profile, tools, skills) can pass that. One file per distinct prompt, named by its hash."""
+        import hashlib
+        _WORK.mkdir(exist_ok=True)
+        f = _WORK / ("system-" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] + ".md")
+        if not f.exists():
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, f)
+        return str(f)
+
     def _spawn(self, system=None):
         cmd = [self.exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-               "--include-partial-messages", "--system-prompt", system or self.system, "--tools", "",
+               "--include-partial-messages", "--system-prompt-file", self._prompt_file(system or self.system),
+               "--tools", "",
                "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
                "--setting-sources", "local"]
         if self.s.get("model"):

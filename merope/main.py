@@ -35,7 +35,7 @@ from .taptalk import TAP_HOLD_S  # noqa: E402
 PLUGINS = ["memory", "page_reader", "system_tools", "dictation", "drive", "browser_cdp", "jobs", "proactive",
            "companions", "highlighter", "extras", "heyclicky_watch", "skills", "soul", "wake",
             "updater", "telegram", "connectors", "notetaker", "meetings", "askuser", "capabilities", "knowhow", "progress", "teach",
-            "bargein", "taptalk", "filler", "guided", "selfknow", "web_shell"]
+            "bargein", "taptalk", "filler", "guided", "selfknow", "mood", "journal", "web_shell", "boxes"]
 
 
 # marks snapped to the UI control under them (HeyClicky: only `target`/`hover`; ring/box/highlight are drawn as given)
@@ -258,6 +258,12 @@ class App(UiHost):
         """Queue a line in a companion's voice (persona None or Merope: the Speaker's default voice).
         mul: a speed factor from voice cues and mood (merope/soul). With the soul loaded every member speaks in
         her character voice (merope/soul/voicefx.py). overlap_ms < 0: start before the previous line ends."""
+        mood = self.__dict__.get("mood")   # her own small mood paces her own voice only (merope/mood.py)
+        if mood is not None and ((persona or {}).get("key") or "merope") == "merope":
+            try:
+                mul *= mood.pace()
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
         soul = getattr(self, "soul", None)
         if soul is not None:
             try:
@@ -960,6 +966,8 @@ class App(UiHost):
             shot = capture.grab(mode, width, int(c["jpeg_quality"]), hooks=self._shot_hooks)
         if shot.images:
             activity("Looked at your screen", "eye")
+        elif getattr(shot, "blocked", ""):   # macOS: no Screen Recording: she says so, never describes a wallpaper
+            activity("Can't see your screen: Screen Recording is off", "eye")
         self.fx.set_monitor(shot.left, shot.top, shot.width, shot.height)
         extras, pre = [], []
         before_ids = getattr(self, "_context_before", set())
@@ -973,6 +981,8 @@ class App(UiHost):
                         activity(label)
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
+        if getattr(shot, "blocked", ""):
+            extras.append(capture.BLOCKED_NOTE)
         t_context = time.perf_counter()
         try:
             persona_block, persona_now = comp.prompt_parts(plan["notes"])
@@ -1108,7 +1118,7 @@ class App(UiHost):
             if soul is None:
                 on_aside(who, text)
                 return
-            if soul.cfg["silent_family"] and key != soul.turn_directed:   # 'Family chime-ins' ON: not unless asked
+            if soul.cfg.get("silent_family") and key != soul.turn_directed:   # 'Family chime-ins' ON: not unless asked (the soul may not define it)
                 print(f"[soul] chime-in dropped ({who}): {text}", flush=True)
                 return
             if len(cross) >= soul.cross_cap():          # the soul's per-turn cap on extra voices

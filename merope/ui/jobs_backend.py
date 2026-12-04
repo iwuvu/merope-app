@@ -281,6 +281,15 @@ class JobsBackend(_Live):
     def keepGoing(self, jid: str):  # noqa: N802
         self.retry(jid)
 
+    @Slot(str)
+    def accept(self, jid: str):
+        """A "Needs a look" job the user checked themselves: mark it done (JobManager.accept)."""
+        if not runs_jobs(self.mgr) or not hasattr(self.mgr, "accept"):
+            return
+        msg = self.mgr.accept(jid)
+        self.toast(_clean(msg), "success" if msg.startswith("ok") else "warning")
+        self.refresh()
+
     @Slot(str, str)
     def setAgent(self, jid: str, key: str):  # noqa: N802
         if not runs_jobs(self.mgr):
