@@ -325,6 +325,19 @@ class Registry(unittest.TestCase):
         self.assertTrue(self.run_cmd("Remove-Item -Recurse -Force C:\\Windows").startswith("error: refused"))
         self.assertEqual(G.read_audit(Path(self.tmp.name))[-1]["via"], "full")
 
+    def test_unreadable_command_always_asks_a_person(self):
+        self.app.cfg["permissions"] = {"mode": "full"}
+        self.app.verdicts = ["deny"]
+        self.assertEqual(self.run_cmd("& $cmd"), "error: the user did not allow this")
+        self.assertEqual(len(self.app.asked), 1)                     # even full mode shows the card
+        self.assertFalse(self.app.asked[0][2])                       # and never offers "Always allow"
+        self.assertIn("can't read this command", self.app.asked[0][1])
+        self.reg.set_always("shell_exec")
+        self.app.verdicts = ["deny"]
+        self.run_cmd("iex $script", text="just do it, run it")       # Always and the user's words don't clear it
+        self.assertEqual(len(self.app.asked), 2)
+        self.assertEqual(self.ran, [])
+
     def test_always_allow_and_cards_that_never_offer_it(self):
         self.app.verdicts = ["always"]
         self.assertEqual(self.run_cmd("Stop-Process -Name chrome"), "exit code 0")
@@ -567,6 +580,47 @@ class Jobs(unittest.TestCase):
             with mock.patch.object(mgr, "plan", return_value=([], None, {}, [])):
                 self.assertFalse(mgr.ask_start("Research cafes", "Cafes"))
             self.assertEqual(len(app.asked), 1)
+
+
+class SafetyFloor(unittest.TestCase):
+    def test_windows_never_rules_are_refused(self):
+        for c in ("Remove-Item -Recurse -Force C:\\", "Remove-Item D:\\* -Recurse", "rd /s /q C:\\Windows",
+                  "cmd /c rmdir /s /q E:\\", "Remove-Item -Recurse $env:USERPROFILE", "format C:", "diskpart",
+                  "reg delete HKLM\\Software\\Contoso /f", "Remove-Item -Recurse HKLM:\\Software\\Contoso",
+                  "Format-Volume -DriveLetter D", "Clear-Disk -Number 1 -RemoveData"):
+            with self.subTest(cmd=c):
+                self.assertEqual(G.analyze_command(c, HOME).decision, "refuse")
+
+    def test_suparagent_list_on_bash(self):
+        cases = {"rm -rf /": "delete-root", "rm -rf ~": "delete-home", "rm -rf /c/": "delete-root",
+                 "rm -rf /mnt/d": "delete-root", "sudo rm -rf /etc": "delete-system-directory",
+                 "chmod -R 777 /": "permission-change-root", "dd if=/dev/zero of=/dev/sda": "overwrite-disk",
+                 "git push --force origin main": "force-push", ":(){ :|:& };:": "fork-bomb",
+                 "reg delete HKLM\\\\Software\\\\X /f": "registry-delete-machine"}
+        for c, rule in cases.items():
+            with self.subTest(cmd=c):
+                r = G.floor(c, "bash")
+                self.assertEqual(r.verdict.rule if r.verdict else None, rule)
+
+    def test_readable_and_unreadable(self):
+        clear = [("ls -la && git status", "bash"), ("rm -rf ./build", "bash"), ("echo 'rm -rf /'", "bash"),
+                 ("Get-ChildItem \"$env:TEMP\" | Select-Object -First 3", "powershell"),
+                 ("Write-Output \"$(Get-Date)\"", "powershell"), ("Remove-Item -Recurse .\\out", "powershell"),
+                 ("reg delete HKCU\\Software\\Contoso /f", "powershell"), ("$x = 5; $x", "powershell")]
+        for c, sh in clear:
+            with self.subTest(cmd=c):
+                self.assertTrue(G.floor(c, sh).clear)
+        unreadable = [("echo $(cat x)", "bash"), ("bash -c \"$CMD\"", "bash"), ("$CMD --go", "bash"),
+                      ("echo 'unfinished", "bash"), ("& $cmd", "powershell"), ("iex $s", "powershell"),
+                      ("Write-Output \"open", "powershell"), ("powershell -enc SQBFAFgA", "powershell"),
+                      ("[scriptblock]::Create($s).Invoke()", "powershell"), ("$tool --flag", "powershell")]
+        for c, sh in unreadable:
+            with self.subTest(cmd=c):
+                r = G.floor(c, sh)
+                self.assertFalse(r.readable)
+                self.assertIsNone(r.verdict)
+        self.assertEqual(G.analyze_command("& $cmd", HOME).decision, "ask")
+        self.assertTrue(G.analyze_command("& $cmd", HOME).person)
 
 
 if __name__ == "__main__":

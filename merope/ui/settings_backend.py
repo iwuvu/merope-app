@@ -46,6 +46,7 @@ DEFAULTS = {  # settings Merope's pages add (read with these defaults everywhere
     "overlay.hide_cursor": False, "overlay.shake_detach": True, "overlay.highlight": True,
     "overlay.hand_font": False, "overlay.ink_style": "clean", "overlay.sounds_follow_output": False, "tts.speed": 1.0, "tts.volume": 1.0,
     "audio.input_device": "", "audio.output_device": "", "ui.show_in_taskbar": True, "dictation.cleanup": True,
+    "voice.barge_in": True,
 }
 
 

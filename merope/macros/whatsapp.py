@@ -17,6 +17,20 @@ Proof at every step (nothing counts as sent without it):
   6. after Send, the preview is gone and a new message bubble naming the file is in the conversation.
 dry_run:true stops before 5 and removes the attachment again (Esc), leaving the chat as it was.
 
+Text on screen (send_text), from what was learned on the user's PC (data/knowhow/whatsapp.jsonl): the chat header
+is checked again right before typing; a popup (ReminderWindow) is dismissed and WhatsApp refocused; the text is pasted
+into the Edit named 'Message <chat>' / 'Type a message to ...' and sent with Enter, never the Send button; proof is
+one more bubble with the text, or the newest outgoing bubble saying it (a 1500-node tree, so a long chat list can't
+hide it), or OCR of the conversation (merope/ocr.py + marksnap) showing it once more than before. No proof = not sent.
+
+One approval, used once, for exactly that text or file (merope/permits.py): the consent issues a permit keyed over
+the chat and the exact words; the commit consumes it. Changed text asks again; the same message again soon asks
+"Send it again?" instead of going out twice on an old reason.
+
+Linked device nudge: when a send used WhatsApp on screen because the device isn't linked, she offers (at most once a
+day, data/wa_link_nudge.json) "WhatsApp works far better linked. Link now?" and opens Settings > Integrations >
+WhatsApp with Link started.
+
 What the tree looks like (WhatsApp Desktop 2.24+, WebView2, English UI, inspected live on Windows 11):
   Edit "Search or start a new chat" (its name goes empty once it holds text)
   DataGrid "Chat list" / "Search results." > DataItem "1 unread message Da brotherz 08:17 <last message>..."
@@ -38,6 +52,8 @@ import unicodedata
 from pathlib import Path
 
 from .. import names as N
+from .. import permits as P
+from ..takeover import SHOW_ME
 from . import failed, finished, macro_consent, needs_you, result
 from .files import copy_to_clipboard, resolve_file
 
@@ -45,6 +61,7 @@ NAME = "whatsapp"
 WEB_URL = "https://web.whatsapp.com"
 DEFAULT_TRUSTED = ["Da Brothers"]
 TREE_NODES = 450          # enough to reach the conversation below the chat list
+VERIFY_NODES = 1500       # after Send: a long chat list can push the newest bubbles past TREE_NODES
 WAIT_TREE = 0.3
 _trusted: list = list(DEFAULT_TRUSTED)
 
@@ -126,15 +143,17 @@ def hint_keys(text: str) -> list:
         return []
     if "search" in t:
         return ["ctrl+f", "ctrl+alt+/"]
+    if "send" in t:
+        return ["enter"]            # learned: Enter in the message box sends; clicking Send loses the focus
     if "message" in t or "type" in t:
         return ["tab"]
     return []
 
 
 # ============================================================================================ the tree
-def _tree(ctx, win):
+def _tree(ctx, win, nodes: int = TREE_NODES):
     try:
-        return list(ctx.p.ax_tree(win, max_nodes=TREE_NODES))
+        return list(ctx.p.ax_tree(win, max_nodes=nodes))
     except Exception as e:  # noqa: BLE001
         ctx.step(f"ax_tree failed: {e}")
         return []
@@ -179,7 +198,8 @@ def open_title(els) -> str:
     """The chat open on the right, from the message box name ('Type a message to group X') or the header."""
     c = composer(els)
     if c:
-        m = re.match(r"(?i)type a message(?: to)?(?: group)?\s+(.+)$", " ".join(c.name.split()))
+        # 'Type a message to group X' (WebView2 app) or 'Message X' / 'Message the X' (learned, data/knowhow)
+        m = re.match(r"(?i)(?:type a message(?: to)?(?: group)?|message(?: to)?)\s+(.+)$", " ".join(c.name.split()))
         if m:
             return m.group(1).strip()
     for e in els:
@@ -195,7 +215,8 @@ def header_names(els, title: str) -> list:
     for e in els:
         n = norm(e.name)
         if n == t or n in (f"group info {t}", f"contact info {t}", f"business info {t}") or \
-                n.startswith("type a message") and n.endswith(t):
+                n.startswith(("type a message", "message ")) and n.endswith(t) and \
+                e.role in ("Edit", "AXTextArea", "AXTextField"):
             out.append(f"{e.role} \"{e.name}\"")
     return out
 
@@ -260,6 +281,95 @@ def text_bubbles(els, text: str, below_y=None) -> list:
         return []
     return _uniq([e for e in els if snip in norm(e.name) and e.role not in ("Edit", "AXTextArea", "AXTextField")
                   and (below_y is None or e.rect[1] < below_y)])
+
+
+# ----------------------------------------------------------------------------------- proof that a text went out
+_EDITS = ("Edit", "AXTextArea", "AXTextField")
+_BUBBLE_ROLES = ("Text", "AXStaticText", "Group", "AXGroup", "ListItem", "AXRow", "DataItem", "Button", "AXButton",
+                 "Pane", "Custom")
+_OUT_STATUS = re.compile(r"(?i)\b(sent|delivered|read|pending|seen|تم الإرسال|تم التسليم|مقروءة)\b")
+
+
+def same_text(a: str, b: str) -> bool:
+    """The message box holds exactly this text (whitespace and Unicode form aside)."""
+    return " ".join(unicodedata.normalize("NFC", str(a or "")).split()) == \
+        " ".join(unicodedata.normalize("NFC", str(b or "")).split())
+
+
+def says(name: str, text: str) -> bool:
+    """A bubble's name carries the text (its first 120 normalised characters; bubble names add time and status)."""
+    t = norm(text)[:120]
+    return bool(t) and t in norm(name)
+
+
+def pane_left(els, box) -> int:
+    """Where the conversation starts on the left: the chat header's x, else a little left of the message box."""
+    xs = [e.rect[0] for e in els if e.role in ("Button", "AXButton")
+          and re.match(r"(?i)(group|contact|business) info\s", e.name or "")]
+    if xs:
+        return min(xs)
+    return (box.rect[0] - 120) if box is not None else 0
+
+
+def last_bubble(els, box):
+    """The newest message in the conversation: the lowest bubble-like element above the message box, right of the
+    chat list. None when nothing is there."""
+    if box is None:
+        return None
+    left, top = pane_left(els, box), box.rect[1]
+    heads = {id(e) for e in els if re.match(r"(?i)(group|contact|business) info\s", e.name or "")}
+    cands = [e for e in els if e.role in _BUBBLE_ROLES and e.name.strip() and id(e) not in heads
+             and e.rect[0] >= left and e.rect[1] + e.rect[3] <= top + 2 and e.rect[1] > 0
+             and not norm(e.name).startswith(("add a caption", "open document", "send", "attach", "emoji",
+                                              "voice message"))]
+    if not cands:
+        return None
+    return max(cands, key=lambda e: (e.rect[1] + e.rect[3], e.rect[0]))
+
+
+def outgoing(el, box) -> bool:
+    """Right-aligned (it ends in the right part of the conversation) or carries a delivery status."""
+    if el is None:
+        return False
+    if _OUT_STATUS.search(el.name or ""):
+        return True
+    if box is None:
+        return False
+    mid = box.rect[0] + box.rect[2] / 2
+    return el.rect[0] + el.rect[2] / 2 >= mid
+
+
+def sent_by_tree(els, text: str, before: int, before_last=None) -> tuple[bool, str]:
+    """Did the text go out? (yes, why) from one accessibility snapshot after Enter: the message box is empty and
+    either there is one more bubble with the text than before, or the newest outgoing bubble says the text and it
+    is a new one."""
+    box = composer(els)
+    if box is None or box.value.strip():
+        return False, "the message box still holds text" if box is not None else "no message box"
+    got = text_bubbles(els, text, box.rect[1])
+    lb = last_bubble(els, box)
+    if len(got) > before:
+        return True, f"new message: '{' '.join(got[-1].name.split())[:100]}'"
+    if lb is not None and says(lb.name, text) and outgoing(lb, box) and \
+            (before_last is None or (lb.name, tuple(lb.rect)) != before_last):
+        return True, f"newest outgoing bubble says it: '{' '.join(lb.name.split())[:100]}'"
+    return False, "no new bubble with the text yet"
+
+
+def ocr_hits(text: str, lines) -> int:
+    """How many places OCR lines show the text (marksnap's forgiving word match, the first 12 words)."""
+    from .. import marksnap
+    words = marksnap.tokens(text)[:12]
+    if not words or not lines:
+        return 0
+    hits = marksnap.hits(" ".join(words), lines)
+    seen, n = set(), 0
+    for h in hits:
+        k = (h["line"], round(h["rect"][0] / 8))
+        if k not in seen:
+            seen.add(k)
+            n += 1
+    return n
 
 
 # ============================================================================================ steps
@@ -335,16 +445,94 @@ def remember_alias(said: str, title: str):
 
 
 def _ask(ctx, question, options):
-    """The user's answer (merope/askuser.py), or None when nobody can be asked (tests, jobs) or they cancelled."""
+    """The user's answer (merope/askuser.py), or None when nobody can be asked (tests, jobs) or they cancelled.
+    Every question also offers SHOW_ME ("I'll show you": they take the mouse, Merope watches and goes on)."""
     app = ctx.app
     if app is None or getattr(app, "asks", None) is None:
         return None
     from .. import askuser
+    opts = [o for o in options if o != SHOW_ME][:5] + [SHOW_ME]
     ctx.step(f"asked: {question}")
-    return askuser.ask(app, question, options, ctx.cancelled)
+    ans = askuser.ask(app, question, opts, ctx.cancelled)
+    ctx.forget_lead()           # clicks on the question card aren't the user taking over
+    if ans is not None and norm(ans) in (norm(SHOW_ME), "show me", "i ll show you", "let me show you",
+                                         "i will show you"):
+        return SHOW_ME
+    return ans
 
 
 _NO = re.compile(r"(?i)^\s*(no|nope|neither|none|not? (that|this|him|her)|لا)\b")
+_STOP = re.compile(r"(?i)^\s*(stop|cancel|leave it|forget it|don'?t|never ?mind)\b")
+
+
+# ----------------------------------------------------------------------------------- the user shows the way
+def _user_chat(ctx, win, chat: str) -> str:
+    """After the user led: the chat they opened (open_title), remembered as what they meant by `chat`; '' if none."""
+    els = _uniq(_tree(ctx, win))
+    t = open_title(els)
+    if not t:
+        return ""
+    box = search_box(els, win)
+    if box is not None and box.value.strip():
+        _clear_search(ctx, win)
+    if norm(t) != norm(chat):
+        remember_alias(chat, t)
+    ctx.confirmed_chat = t
+    ctx.step(f"you opened '{t}'; I'll use it")
+    return t
+
+
+def _taken(ctx, win, chat, title):
+    seen = header_names(_uniq(_tree(ctx, win)), title)
+    return title, [f"you opened '{title}' yourself (for '{chat}'); I remembered it",
+                   "conversation shows " + ("; ".join(seen[:2]) or f"'{title}' in the message box")], None
+
+
+def _shown(ctx, win, chat, asked, err):
+    """The user picked "I'll show you": watch until they're done, then use the chat they opened (or ask again)."""
+    if ctx.show_me():
+        t = _user_chat(ctx, win, chat)
+        if t:
+            return _taken(ctx, win, chat, t)
+    return _which(ctx, win, chat, asked + 1, err, "I didn't see a chat open.")
+
+
+def _which(ctx, win, chat, asked, err, why=""):
+    ans = _ask(ctx, (why + " " if why else "") + f"Which WhatsApp chat did you mean by {chat}? Say its name as "
+               "it's saved, or show me.", [])
+    return _answered(ctx, win, chat, asked, ans, err)
+
+
+def _answered(ctx, win, chat, asked, ans, err):
+    """Go on with an answer about which chat: a name, "I'll show you", or no/stop (the only way it ends)."""
+    if ans is None:
+        return None, [], err
+    if ans == SHOW_ME:
+        return _shown(ctx, win, chat, asked, err)
+    if _NO.match(ans) or _STOP.match(ans):
+        return None, [], failed(f"stopped: you said '{ans}' when I asked which chat '{chat}' is",
+                                ending="UserTookOver")
+    t, ev, e = open_chat(ctx, win, ans, asked + 1)
+    if t and norm(t) != norm(chat):
+        remember_alias(chat, t)
+    return t, ev, e
+
+
+def _stuck(ctx, win, chat, asked, err):
+    """A step couldn't be seen: ask "try again, or will you show me?" instead of ending."""
+    ans = _ask(ctx, f"{err.get('detail') or 'I got stuck in WhatsApp'}. Shall I try again, or will you show me?",
+               ["Try again"])
+    if ans is None:
+        return None, [], err
+    if ans == SHOW_ME:
+        if ctx.show_me():
+            t = _user_chat(ctx, win, chat)
+            if t:
+                return _taken(ctx, win, chat, t)
+        return open_chat(ctx, win, chat, asked + 1)
+    if _NO.match(ans) or _STOP.match(ans):
+        return None, [], failed(f"stopped: you said '{ans}'", ending="UserTookOver")
+    return open_chat(ctx, win, chat, asked + 1)
 
 
 def _fill_search(ctx, win, box, q) -> bool:
@@ -367,34 +555,49 @@ def _clear_search(ctx, win):
 
 def open_chat(ctx, win, chat: str, _asked: int = 0):
     """-> (title, evidence, None) with the chat open and its header checked, or (None, [], result).
-    Unsure (a name in the other script, several matches, nothing found): asks the user and goes on with the answer
-    (merope/askuser.py) instead of stopping; a confirmed name is remembered (data/whatsapp_aliases.json)."""
+    Unsure (a name in the other script, several matches, nothing found, a step it couldn't see): asks the user
+    (merope/askuser.py, always with "I'll show you") and goes on with the answer instead of stopping; a confirmed
+    name is remembered (data/whatsapp_aliases.json). When the user takes over meanwhile and opens a chat
+    themselves, that chat is used and remembered."""
     known = aliases().get(norm(chat))
     if known and norm(known) != norm(chat):
         ctx.step(f"'{chat}' is '{known}' (you told me before)")
         chat = known
         _asked = max(_asked, 1)
+    if getattr(ctx, "want_show", False):          # "I'll show you" was picked on the linked-WhatsApp question
+        ctx.want_show = False
+        return _shown(ctx, win, chat, _asked, failed(f"no WhatsApp chat opened for '{chat}'", unclear=True))
     p = ctx.p
+    mark = ctx.led                    # lessons so far: a new one means the user led meanwhile
     els = _ready(ctx, win)
     if not els:
-        return None, [], failed("WhatsApp opened but its chat list never showed up (still loading or signed out?)",
-                                ending="CouldNotSee")
+        return _stuck(ctx, win, chat, _asked, failed(
+            "WhatsApp opened but its chat list never showed up (still loading or signed out?)", ending="CouldNotSee"))
     now = open_title(els)
     if now and match_tier(now, chat) == 3:
         ctx.step(f"'{now}' is already open")
         return now, [f"'{now}' was already open: " + "; ".join(header_names(els, now)[:2])], None
+    if ctx.led > mark and now:
+        return _taken(ctx, win, chat, _user_chat(ctx, win, chat))
     box = search_box(els, win)
     if box is None:
-        return None, [], failed("couldn't find WhatsApp's chat search box", ending="CouldNotSee")
+        return _stuck(ctx, win, chat, _asked, failed("I couldn't find WhatsApp's chat search box",
+                                                     ending="CouldNotSee"))
     cands = []
     for q in _queries(chat):
         if not _fill_search(ctx, win, box, q):
-            return None, [], failed(f"couldn't type '{q}' into the search box", ending="CouldNotSee")
+            return _stuck(ctx, win, chat, _asked, failed(f"I couldn't type '{q}' into the search box",
+                                                         ending="CouldNotSee"))
         ctx.step(f"searched chats for '{q}'")
         grid = None
         for i in range(10):
             if not ctx.wait(WAIT_TREE):
                 return None, [], failed("stopped", ending="UserTookOver")
+            if ctx.led > mark:            # the user took over: did they open the chat themselves?
+                t = _user_chat(ctx, win, chat)
+                if t:
+                    return _taken(ctx, win, chat, t)
+                mark = ctx.led
             els = _uniq(_tree(ctx, win))
             grid = next((e for e in els if e.role in ("DataGrid", "List", "Table", "AXTable", "AXList")
                          and "search" in e.name.lower()), None)
@@ -409,25 +612,23 @@ def open_chat(ctx, win, chat: str, _asked: int = 0):
         box = search_box(els, win) or box
     if not cands:
         _clear_search(ctx, win)
-        if _asked < 2:
-            ans = _ask(ctx, f"I can't find a WhatsApp chat called {chat}. What is it saved as?", [])
-            if ans and not _NO.match(ans):
-                t, ev, err = open_chat(ctx, win, ans, _asked + 1)
-                if t:
-                    remember_alias(chat, t)
-                return t, ev, err
-        return None, [], failed(f"no WhatsApp chat called '{chat}' (searched {', '.join(_queries(chat))})")
+        err = failed(f"no WhatsApp chat called '{chat}' (searched {', '.join(_queries(chat))})", unclear=True)
+        ans = _ask(ctx, f"I can't find a WhatsApp chat called {chat}. What is it saved as?", [])
+        return _answered(ctx, win, chat, _asked, ans, err)
     top = cands[0][0]
     best = [c for c in cands if c[0] == top]
     if len(best) > 1:
-        titles = [t for _, t, _ in best[:6]]
-        ans = _ask(ctx, f"More than one chat matches {chat}. Which one?", titles) if _asked < 2 else None
+        titles = [t for _, t, _ in best[:5]]
+        ans = _ask(ctx, f"More than one chat matches {chat}. Which one?", titles)
         pick = next((c for c in best if ans and norm(c[1]) == norm(ans)), None)
         if pick is None:
             _clear_search(ctx, win)
             names = "\n".join(f"{i + 1}. {t}" for i, (_, t, _) in enumerate(best[:8]))
-            return None, [], needs_you(f"More than one WhatsApp chat matches '{chat}'. Which one?\n{names}",
-                                       detail="several chats match; I won't guess")
+            err = needs_you(f"More than one WhatsApp chat matches '{chat}'. Which one?\n{names}",
+                            detail="several chats match; I won't guess")
+            if ans is not None and _NO.match(ans):
+                return _which(ctx, win, chat, _asked + 1, err)
+            return _answered(ctx, win, chat, _asked, ans, err)
         best = [pick]
         remember_alias(chat, pick[1])
         _asked = 2
@@ -436,19 +637,25 @@ def open_chat(ctx, win, chat: str, _asked: int = 0):
         # only close (another script / spelling): make sure before opening it
         ans = _ask(ctx, f"Do you mean {title}?", [title, "No"])
         if ans is not None:
-            if _NO.match(ans) or (norm(ans) != norm(title) and N.same(ans, title) < 1):
+            if ans == SHOW_ME or _NO.match(ans) or (norm(ans) != norm(title) and N.same(ans, title) < 1):
                 _clear_search(ctx, win)
-                if ans and not _NO.match(ans):
-                    return open_chat(ctx, win, ans, 2)
-                return None, [], needs_you(f"Which WhatsApp chat did you mean by '{chat}'?",
-                                           detail=f"you said it isn't '{title}'")
+                err = needs_you(f"Which WhatsApp chat did you mean by '{chat}'?", detail=f"you said it isn't '{title}'")
+                if _NO.match(ans):
+                    return _which(ctx, win, chat, 2, err)
+                return _answered(ctx, win, chat, 1, ans, err)
             remember_alias(chat, title)
             ctx.confirmed_chat = title
     how = p.ax_invoke(el)
     ctx.step(f"opened '{title}' ({how or 'no pattern'})")
+    mark = ctx.led
     for _ in range(14):
         if not ctx.wait(WAIT_TREE):
             break
+        if ctx.led > mark:                # the user took over right after the click: trust what is open now
+            t = _user_chat(ctx, win, chat)
+            if t:
+                return _taken(ctx, win, chat, t)
+            mark = ctx.led
         els = _uniq(_tree(ctx, win))
         seen = header_names(els, title)
         now = open_title(els)
@@ -458,7 +665,8 @@ def open_chat(ctx, win, chat: str, _asked: int = 0):
                   "conversation shows " + "; ".join(seen[:2])]
             return title, ev, None
     _clear_search(ctx, win)
-    return None, [], failed(f"clicked '{title}' but the conversation header never showed it", ending="CouldNotSee")
+    return _stuck(ctx, win, chat, _asked, failed(f"I clicked '{title}' but the conversation header never showed it",
+                                                 ending="CouldNotSee"))
 
 
 def same_chat(a: str, b: str) -> bool:
@@ -466,11 +674,12 @@ def same_chat(a: str, b: str) -> bool:
     return max(match_tier(a, b), match_tier(b, a)) >= 2
 
 
-def _send_permission(ctx, title: str, what: str, request_names_it: bool) -> str:
+def _send_permission(ctx, title: str, what: str, request_names_it: bool, exact: str = "") -> str:
     """Why no card is needed before Send ('' = ask): a trusted chat (checked on the real chat title), or the
-    user's own request named the chat and the thing to send."""
+    user's own request named the chat and the thing to send. exact: the text or file path; an approval carried
+    over from the linked device counts only for exactly that."""
     carried = getattr(ctx, "wa_approved", None)       # the linked-WhatsApp route was approved, then failed to send
-    if carried and same_chat(carried[0], title):
+    if carried and same_chat(carried[0], title) and (len(carried) < 3 or same_text(carried[2], exact)):
         return carried[1]
     trusted = is_trusted(title)
     if trusted and what:
@@ -545,6 +754,254 @@ def _setup(ctx, args, need_file=True):
     return chat, path, win, None
 
 
+# ============================================================================================ screen route helpers
+_POPUP = re.compile(r"(?i)reminder\s*window|^reminder")
+_POPUP_CLOSE = re.compile(r"(?i)^(close|dismiss|ok|got it|not now|later|x|×)$")
+
+
+def _is_whatsapp(w) -> bool:
+    return w is not None and "whatsapp" in f"{getattr(w, 'app', '')} {getattr(w, 'title', '')}".lower()
+
+
+def clear_popups(ctx, win) -> str:
+    """A popup that steals the keys (learned: a 'ReminderWindow' over WhatsApp's message box, data/knowhow) is
+    dismissed and WhatsApp gets the focus back. -> what was done ('' = nothing was in the way)."""
+    p = ctx.p
+    did = []
+    try:
+        els = _uniq(_tree(ctx, win, 120))
+    except Exception:  # noqa: BLE001
+        els = []
+    pops = [e for e in els if _POPUP.search(e.name or "") and e.role in ("Window", "Pane", "AXWindow", "AXSheet")]
+    for pop in pops[:2]:
+        x, y, w, h = pop.rect
+        close = next((e for e in els if e.role in ("Button", "AXButton") and _POPUP_CLOSE.match((e.name or "").strip())
+                      and x <= e.rect[0] <= x + w and y <= e.rect[1] <= y + h), None)
+        if close is not None:
+            did.append(f"closed the '{pop.name}' popup ({p.ax_invoke(close)})")
+        else:
+            p.click(*pop.center)            # learned: clicking it dismisses it
+            did.append(f"dismissed the '{pop.name}' popup with a click")
+        ctx.wait(0.2)
+    try:
+        fg = p.foreground()
+    except Exception:  # noqa: BLE001
+        fg = None
+    if fg is not None and not _is_whatsapp(fg):          # a popup, or Merope's own card after a question
+        title = str(getattr(fg, "title", "") or getattr(fg, "app", ""))
+        if _POPUP.search(title):
+            did.append(f"'{title}' had the focus")
+        p.focus_window(win)
+        did.append("gave WhatsApp the focus back")
+    elif pops:
+        p.focus_window(win)
+    if did:
+        ctx.step("; ".join(did))
+    return "; ".join(did)
+
+
+def focus_composer(ctx, win, box) -> bool:
+    """Put the keyboard in the message box (the Edit named 'Message <chat>' / 'Type a message to ...'), checked with
+    the focused element when the platform can tell. Never touches the Send button."""
+    p = ctx.p
+    for attempt in range(2):
+        p.click(*box.center)
+        ctx.wait(0.15)
+        try:
+            foc = p.ax_focused()
+        except Exception:  # noqa: BLE001
+            foc = None
+        if foc is None or foc.role not in _EDITS:
+            if foc is not None:     # WebView2 may report its pane; the paste check proves where the text went
+                ctx.step(f"focus reads as {foc.role} '{foc.name}'; the paste check decides")
+            return True
+        n = norm(foc.name)
+        if n == norm(box.name) or not n or n.startswith(("message", "type a message")):
+            return True
+        ctx.step(f"focus went to {foc.role} '{foc.name}', not the message box")
+        if attempt == 0:
+            clear_popups(ctx, win)
+            els = _uniq(_tree(ctx, win))
+            box = composer(els) or box
+    return False
+
+
+def _real_platform(p) -> bool:
+    return type(p).__module__.startswith("merope.plat")
+
+
+def conversation_rect(els, win, box):
+    """The conversation area in screen px: right of the chat list, above the message box, below the header."""
+    if box is None:
+        return None
+    wx, wy, ww, wh = _win_rect(win, els)
+    left = max(wx, pane_left(els, box))
+    heads = [e.rect[1] + e.rect[3] for e in els if re.match(r"(?i)(group|contact|business) info\s", e.name or "")]
+    top = max(heads) if heads else wy + int(wh * 0.08)
+    bottom = box.rect[1] - 4
+    if bottom - top < 40 or wx + ww - left < 80:
+        return None
+    return (int(left), int(top), int(wx + ww - left), int(bottom - top))
+
+
+def ocr_lines(ctx, rect):
+    """OCR lines of a screen rectangle (merope/ocr.py: Windows.Media.Ocr / Apple Vision), None when OCR can't run.
+    Fakes provide p.ocr_lines(rect)."""
+    if rect is None:
+        return None
+    f = getattr(ctx.p, "ocr_lines", None)
+    if f is not None:
+        return f(rect)
+    if not _real_platform(ctx.p):
+        return None
+    try:
+        from .. import ocr
+        if not ocr.available():
+            return None
+        from ..capture import grab_region
+        return ocr.read(grab_region(*rect))
+    except Exception as e:  # noqa: BLE001
+        ctx.step(f"couldn't read the chat with OCR ({e})")
+        return None
+
+
+# ----------------------------------------------------------------------------------- one-use exact approval
+TEXT_TOOL, FILE_TOOL = "whatsapp.send_text", "whatsapp.send_file"
+
+
+def permit_args(title: str, text: str = "", path: str = "") -> dict:
+    return {"chat": norm(title), "file": str(path)} if path else {"chat": norm(title), "text": str(text)}
+
+
+def approve(ctx, tool, pargs, chat_title, question, detail, pre_ok) -> tuple[bool, str]:
+    """The consent at the commit point, bound to exactly this send: on yes a one-use permit (merope/permits.py) for
+    the chat and the exact text/file. The same message already went to this chat a moment ago: ask, never resend
+    on an old reason."""
+    if pre_ok and P.spent(tool, pargs):
+        pre_ok = ""
+        question = f"This exact message already went to {chat_title} a few minutes ago. Send it again?"
+    allowed, how = macro_consent(ctx, "send", question, detail, allow_label="Send", preapproved=pre_ok)
+    try:
+        if allowed:
+            P.issue(tool, pargs)
+        else:
+            P.revoke(tool, pargs)
+    except OSError as e:
+        ctx.step(f"couldn't write the send permit ({e})")
+        return False, f"couldn't record your approval ({e})"
+    return allowed, how
+
+
+def spend(ctx, tool, pargs) -> bool:
+    """Use the permit right before the commit. False: nothing approved exactly this (changed text, used already,
+    or expired), so nothing may go out."""
+    try:
+        ok = P.consume(tool, pargs)
+    except OSError:
+        ok = False
+    if not ok:
+        ctx.step("no approval for exactly this message (changed, used or expired); not sending")
+    return ok
+
+
+# ----------------------------------------------------------------------------------- "link WhatsApp" nudge
+LINK_ASK = "WhatsApp works far better linked. Link now?"
+LINK_YES, LINK_NO = "Link now", "Not now"
+NUDGE_EVERY = 24 * 3600
+
+
+def _nudge_path():
+    from ..config import ROOT
+    return ROOT / "data" / "wa_link_nudge.json"
+
+
+def nudge_due(now: float | None = None) -> bool:
+    import json
+    import time
+    now = time.time() if now is None else now
+    try:
+        last = float(json.loads(_nudge_path().read_text(encoding="utf-8")).get("last", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        last = 0.0
+    return now - last >= NUDGE_EVERY
+
+
+def _nudge_note(answer: str, why: str, now: float | None = None):
+    import json
+    import time
+    try:
+        _nudge_path().parent.mkdir(parents=True, exist_ok=True)
+        _nudge_path().write_text(json.dumps({"last": time.time() if now is None else now, "answer": answer,
+                                             "why": why}, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def bridge_linked(ctx) -> bool:
+    b = getattr(ctx.app, "wa_bridge", None)
+    try:
+        return b is not None and b.status() == "linked"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def open_link_flow(app) -> bool:
+    """Settings > Integrations, and start Link WhatsApp there (the QR shows; merope/ui/wa_link_backend.py)."""
+    op = getattr(app, "open_page", None)
+    if op is None:
+        return False
+    op("settings/integrations")
+
+    def start():
+        try:
+            pages = getattr(app, "pages", None)
+            be = pages.backend("whatsapp-link") if pages is not None and hasattr(pages, "backend") else None
+            if be is not None and getattr(be, "state", "") != "linked":
+                be.link()
+        except Exception as e:  # noqa: BLE001
+            print(f"[whatsapp] couldn't start Link WhatsApp: {e}", flush=True)
+    ui = getattr(app, "ui", None)
+    if callable(ui):
+        ui(start)
+    else:
+        start()
+    return True
+
+
+def offer_link(ctx, failed_on_screen: bool) -> str:
+    """After a send used WhatsApp on screen because the linked device isn't there: offer to link it, at most once a
+    day (data/wa_link_nudge.json). -> an evidence line, or ''."""
+    from .. import wa_bridge
+    if ctx.dry_run or bridge_linked(ctx) or wa_bridge.mode(getattr(ctx.app, "cfg", None)) == "off":
+        return ""
+    app = ctx.app
+    if app is None or getattr(app, "asks", None) is None or not nudge_due():
+        return ""
+    from .. import askuser
+    why = "the screen route failed" if failed_on_screen else "not linked; used WhatsApp on screen"
+    q = ("That didn't go through on screen. " if failed_on_screen else "") + LINK_ASK
+    ctx.step(f"asked: {q}")
+    ans = askuser.ask(app, q, [LINK_YES, LINK_NO], ctx.cancelled)
+    ctx.forget_lead()
+    yes = ans is not None and (norm(ans) == norm(LINK_YES) or re.match(r"(?i)^\s*(yes|yeah|ok|sure|link|نعم)", ans))
+    _nudge_note("yes" if yes else "no" if ans is not None else "none", why)
+    if yes and open_link_flow(app):
+        return ("opened Settings > Integrations > WhatsApp to link: on your phone, WhatsApp > Linked devices > "
+                "Link a device, then scan the code")
+    return ""
+
+
+def _after_screen(ctx, r: dict) -> dict:
+    """The screen route ran (the linked device isn't there): offer to link, unless the user said no / stopped, or
+    the recipe is still waiting for an answer."""
+    if not isinstance(r, dict) or (not r.get("ok") and r.get("ending") in ("NeedsYou", "SafetyStop", "UserTookOver")):
+        return r
+    line = offer_link(ctx, not r.get("ok"))
+    if line and isinstance(r, dict):
+        r["evidence"] = list(r.get("evidence") or []) + [line]
+    return r
+
+
 # ============================================================================================ linked device (Tier 1)
 API_EVIDENCE = "sent via linked WhatsApp (API)"
 _FALLBACK = object()          # "use WhatsApp on screen instead"
@@ -600,6 +1057,24 @@ def _ranked(query: str, rows) -> list:
     return [(r[0], n, j) for r, n, j in sorted(by.values(), key=lambda v: v[0], reverse=True)]
 
 
+def _show_on_screen(ctx):
+    """"I'll show you" on a linked-WhatsApp question: the user shows the chat in WhatsApp on screen."""
+    ctx.want_show = True
+    return _FALLBACK
+
+
+def _api_which(ctx, b, chat, why):
+    err = needs_you(f"Which WhatsApp chat did you mean by '{chat}'?", detail=why)
+    ans = _ask(ctx, f"Which WhatsApp chat did you mean by {chat}? Say its name as it's saved, or show me.", [])
+    if ans is None:
+        return err
+    if ans == SHOW_ME:
+        return _show_on_screen(ctx)
+    if _NO.match(ans) or _STOP.match(ans):
+        return failed(f"stopped: you said '{ans}' when I asked which chat '{chat}' is", ending="UserTookOver")
+    return api_chat(ctx, b, ans, 2)
+
+
 def api_chat(ctx, b, chat: str, _asked: int = 0):
     """Resolve a chat by name through the bridge's contacts. -> (jid, title, evidence) found;
     _FALLBACK (nothing matches / nobody to ask / bridge error: the screen path decides); or a result dict (stop)."""
@@ -620,16 +1095,18 @@ def api_chat(ctx, b, chat: str, _asked: int = 0):
     best = [r for r in ranked if r[0] == top]
     if len(best) > 1:
         titles = [n for _, n, _ in best[:6]]
-        ans = _ask(ctx, f"More than one chat matches {chat}. Which one?", titles) if _asked < 2 else None
+        ans = _ask(ctx, f"More than one chat matches {chat}. Which one?", titles[:5]) if _asked < 2 else None
         pick = next((r for r in best if ans and norm(r[1]) == norm(ans)), None)
         if pick is None:
+            if ans == SHOW_ME:
+                return _show_on_screen(ctx)
             if ans is None and _asked < 2:
                 names = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(titles))
                 return needs_you(f"More than one WhatsApp chat matches '{chat}'. Which one?\n{names}",
                                  detail="several chats match; I won't guess")
             if ans and not _NO.match(ans):
                 return api_chat(ctx, b, ans, 2)
-            return needs_you(f"Which WhatsApp chat did you mean by '{chat}'?", detail="none of those")
+            return _api_which(ctx, b, chat, "none of those")
         remember_alias(chat, pick[1])
         ctx.confirmed_chat = pick[1]
         best, _asked = [pick], 2
@@ -638,10 +1115,12 @@ def api_chat(ctx, b, chat: str, _asked: int = 0):
         ans = _ask(ctx, f"Do you mean {title}?", [title, "No"])
         if ans is None:
             return _FALLBACK            # nobody to ask: the screen path keeps its own rules
+        if ans == SHOW_ME:
+            return _show_on_screen(ctx)
         if _NO.match(ans) or (norm(ans) != norm(title) and N.same(ans, title) < 1):
             if ans and not _NO.match(ans):
                 return api_chat(ctx, b, ans, 2)
-            return needs_you(f"Which WhatsApp chat did you mean by '{chat}'?", detail=f"you said it isn't '{title}'")
+            return _api_which(ctx, b, chat, f"you said it isn't '{title}'")
         remember_alias(chat, title)
         ctx.confirmed_chat = title
     ctx.step(f"linked WhatsApp: '{title}' for '{chat}'")
@@ -676,30 +1155,35 @@ def _api_send(ctx, args, kind: str):
         if ctx.dry_run:
             return finished(ev + ["dry run: stopped before Send (linked WhatsApp, API)"],
                             f"dry run: '{fname}' was ready to send to '{title}' (nothing sent)")
-        pre_ok = _send_permission(ctx, title, fname, _request_names(ctx, title, fname))
-        allowed, how = macro_consent(ctx, "send", f"Send {fname} to {title}?",
-                                     f"WhatsApp chat: {title} (from your linked WhatsApp)\nFile: {path}\n\n"
-                                     "Merope sends it through your linked WhatsApp only if you allow it.",
-                                     allow_label="Send", preapproved=pre_ok)
+        pre_ok = _send_permission(ctx, title, fname, _request_names(ctx, title, fname), str(path))
+        tool, pargs = FILE_TOOL, permit_args(title, path=str(path))
+        allowed, how = approve(ctx, tool, pargs, title, f"Send {fname} to {title}?",
+                               f"WhatsApp chat: {title} (from your linked WhatsApp)\nFile: {path}\n\n"
+                               "Merope sends it through your linked WhatsApp only if you allow it.", pre_ok)
     else:
         if ctx.dry_run:
             return finished(ev + ["dry run: stopped before Send (linked WhatsApp, API)"],
                             f"dry run: text ready for '{title}' (nothing sent)")
-        pre_ok = _send_permission(ctx, title, "", _request_names(ctx, title, ""))
+        pre_ok = _send_permission(ctx, title, "", _request_names(ctx, title, ""), text)
         if pre_ok.endswith("trust for files"):
             pre_ok = ""
         if not pre_ok and _request_names(ctx, title, "") and norm(text)[:30] in norm(ctx.user_text):
             pre_ok = "your request is the approval"
-        allowed, how = macro_consent(ctx, "send", f"Send this to {title}?", f"WhatsApp chat: {title}\n\n{text[:800]}",
-                                     allow_label="Send", preapproved=pre_ok)
+        tool, pargs = TEXT_TOOL, permit_args(title, text)
+        allowed, how = approve(ctx, tool, pargs, title, f"Send this to {title}?",
+                               f"WhatsApp chat: {title}\n\n{text[:800]}", pre_ok)
     if not allowed:
         return failed(f"not sent: {how}", evidence=ev, ending="SafetyStop")
     ev.append(f"send approved: {how}")
+    if not spend(ctx, tool, pargs):
+        return failed("not sent: the approval didn't match exactly this message", evidence=ev, ending="SafetyStop")
+    ev.append("approval used once, for exactly this " + ("file" if kind == "file" else "text"))
     try:
         r = b.send_file(jid, path, str(args.get("caption") or "")) if kind == "file" else b.send_text(jid, text)
     except Exception as e:  # noqa: BLE001
         ctx.step(f"linked WhatsApp couldn't send ({e}); trying WhatsApp on screen")
-        ctx.wa_approved = (title, how)
+        P.refund(tool, pargs)       # not accepted by WhatsApp's server: the one approval is still unused
+        ctx.wa_approved = (title, how, str(path) if kind == "file" else text)
         ctx.wa_api_note = f"linked WhatsApp failed ({str(e)[:120]}); used WhatsApp on screen"
         return None
     mid = (r or {}).get("id", "")
@@ -738,36 +1222,44 @@ def a_send_file(ctx, args):
     r = _api_send(ctx, args, "file")
     if r is not None:
         return r
-    return _with_note(ctx, _screen_send_file(ctx, args))
+    return _after_screen(ctx, _with_note(ctx, _persist(ctx, _screen_send_file, args)))
 
 
-def _screen_send_file(ctx, args):
-    chat, path, win, err = _setup(ctx, args)
-    if err:
-        return err
+def _persist(ctx, flow, *a):
+    """Run a screen flow; when it ends on a step it couldn't see (or needs an answer), ask "try again, or will you
+    show me?" instead of ending. Only a no / stop from the user, or nobody to ask, ends it here."""
+    while True:
+        r = flow(ctx, *a)
+        if r.get("ok") or r.get("pressed_send") or not (r.get("unclear") or r.get("ending") == "CouldNotSee"):
+            return r            # pressed_send: never run the flow again (it could send twice); the model asks
+        ans = _ask(ctx, f"{r.get('detail') or 'I got stuck in WhatsApp'}. Shall I try again, or will you show me?",
+                   ["Try again"])
+        if ans is None:
+            return r
+        if ans == SHOW_ME:
+            ctx.show_me()
+        elif _NO.match(ans) or _STOP.match(ans):
+            return failed(f"stopped: you said '{ans}'", evidence=r.get("evidence"), ending="UserTookOver")
+
+
+def _sent_meanwhile(ctx, key, title, count) -> bool:
+    """After the user led: True when the chat has more matching messages than when Merope first looked (they sent
+    it themselves). The first look is kept per (key, chat)."""
+    seen = getattr(ctx, "wa_counts", None)
+    if seen is None:
+        seen = ctx.wa_counts = {}
+    k = (key, norm(title))
+    if k not in seen:
+        seen[k] = count
+        return False
+    return ctx.led > 0 and count > seen[k]
+
+
+def _attach(ctx, win, title, path, els, ev) -> dict:
+    """Put the file on the clipboard and paste it into the message box. -> the preview once it shows (its "open"
+    is False if it never did), or a result dict (has "ending") when it can't go on."""
     p = ctx.p
     fname = Path(path).name
-    title, ev, err = open_chat(ctx, win, chat)
-    if err:
-        return err
-    ev.append(f"file: {path} ({Path(path).stat().st_size // 1024} KB)")
-    els = _uniq(_tree(ctx, win))
-    pre = preview(els, fname)
-    if pre["open"]:
-        what = ", ".join(dict.fromkeys(pre["docs"]))[:200] or "an attachment"
-        # a leftover unsent attachment (2026-11-29: an MPB .html left by a failed SendKeys run) would go out with
-        # ours on Enter; the user asked Merope to clear it herself: discard it by default, say what was dropped
-        auto = ctx.cfg("macros", "whatsapp", "discard_stale_attachments", default=True)
-        if not (args.get("discard_draft") or auto):
-            return needs_you(f"'{title}' already has an unsent attachment preview open ({what}). I won't add to it "
-                             "or send it. Should I discard it first (discard_draft:true), or will you?",
-                             evidence=ev, detail="an unsent attachment is already waiting in this chat")
-        if not _esc_preview(ctx, win, fname):
-            return failed("couldn't close the attachment preview that was already open", evidence=ev,
-                          ending="CouldNotSee")
-        ev.append(f"discarded a leftover unsent attachment in '{title}' first ({what}); it was not sent")
-        els = _uniq(_tree(ctx, win))
-    before = len(bubbles(els, fname))
     box = composer(els)
     if box is None:
         return failed(f"'{title}' is open but I can't find its message box (read-only group?)", evidence=ev,
@@ -783,18 +1275,67 @@ def _screen_send_file(ctx, args):
         ctx.step(f"focus went to {foc.role} '{foc.name}', not the message box")
     p.press_combo(ctx.key("ctrl+v"))
     ctx.step("pasted the file into the message box")
-    shown = None
     for _ in range(25):
         if not ctx.wait(WAIT_TREE):
             return failed("stopped", ending="UserTookOver", evidence=ev)
-        els = _uniq(_tree(ctx, win))
-        pre = preview(els, fname)
+        pre = preview(_uniq(_tree(ctx, win)), fname)
         if pre["open"] and (pre["named"] or pre["docs"] or pre["send"]):
-            shown = pre
-            break
-    if not shown:
-        return failed("pasted, but no attachment preview appeared (the paste didn't attach the file)", evidence=ev,
-                      ending="CouldNotSee")
+            return pre
+    return {"open": False}
+
+
+def _screen_send_file(ctx, args):
+    chat, path, win, err = _setup(ctx, args)
+    if err:
+        return err
+    p = ctx.p
+    fname = Path(path).name
+    title, ev, err = open_chat(ctx, win, chat)
+    if err:
+        return err
+    ev.append(f"file: {path} ({Path(path).stat().st_size // 1024} KB)")
+    els = _uniq(_tree(ctx, win))
+    pre = preview(els, fname)
+    if not pre["open"] and _sent_meanwhile(ctx, "file:" + fname, title, len(bubbles(els, fname))):
+        got = bubbles(els, fname)
+        ev.append(f"you sent it yourself: '{' '.join(got[-1].name.split())[:120]}' is in '{title}'")
+        return finished(ev, f"{fname} is in {title} (you sent it)")
+    shown = None
+    if pre["open"] and ctx.led and (pre["named"] or pre["docs"]) and all(
+            norm(fname) in norm(d) or norm(Path(fname).stem)[:20] in norm(d) for d in pre["docs"]):
+        shown = pre                     # the user attached our file themselves: keep it, go on to Send
+        ev.append(f"you attached {fname} yourself; I kept your preview")
+    elif pre["open"]:
+        what = ", ".join(dict.fromkeys(pre["docs"]))[:200] or "an attachment"
+        # a leftover unsent attachment (2026-11-29: an MPB .html left by a failed SendKeys run) would go out with
+        # ours on Enter; the user asked Merope to clear it herself: discard it by default, say what was dropped
+        auto = ctx.cfg("macros", "whatsapp", "discard_stale_attachments", default=True)
+        if not (args.get("discard_draft") or auto):
+            ans = _ask(ctx, f"'{title}' already has an unsent attachment open ({what}). Should I discard it first?",
+                       ["Discard it", "Leave it"])
+            if ans is None:
+                return needs_you(f"'{title}' already has an unsent attachment preview open ({what}). I won't add to "
+                                 "it or send it. Should I discard it first (discard_draft:true), or will you?",
+                                 evidence=ev, detail="an unsent attachment is already waiting in this chat")
+            if ans == SHOW_ME:
+                ctx.show_me()
+                return _screen_send_file(ctx, args)
+            if _NO.match(ans) or _STOP.match(ans) or norm(ans) == "leave it":
+                return failed(f"not sent: you said to leave the attachment that was open ({what})", evidence=ev,
+                              ending="SafetyStop")
+        if not _esc_preview(ctx, win, fname):
+            return failed("couldn't close the attachment preview that was already open", evidence=ev,
+                          ending="CouldNotSee")
+        ev.append(f"discarded a leftover unsent attachment in '{title}' first ({what}); it was not sent")
+        els = _uniq(_tree(ctx, win))
+    before = getattr(ctx, "wa_counts", {}).get(("file:" + fname, norm(title)), len(bubbles(els, fname)))
+    if shown is None:
+        shown = _attach(ctx, win, title, path, els, ev)
+        if "ending" in shown:
+            return shown
+        if not shown.get("open"):
+            return failed("pasted, but no attachment preview appeared (the paste didn't attach the file)",
+                          evidence=ev, ending="CouldNotSee")
     bits = [f"button '{shown['send'].name}'" if shown["send"] else "",
             "caption box" if shown["caption"] else "",
             f"'{(shown['named'] or shown['docs'])[0][:90]}'" if (shown["named"] or shown["docs"]) else ""]
@@ -811,16 +1352,24 @@ def _screen_send_file(ctx, args):
                                                    else "; the preview did NOT close, check the chat"))
         return result(gone or bool(args.get("keep_preview")), "Finished" if gone or args.get("keep_preview")
                       else "Failed", ev, f"dry run: '{fname}' was ready to send to '{title}' (nothing sent)")
-    pre_ok = _send_permission(ctx, title, fname, _request_names(ctx, title, fname))
-    allowed, how = macro_consent(ctx, "send", f"Send {fname} to {title}?",
-                                 f"WhatsApp chat: {title} (checked in the chat header)\nFile: {path}\n\n"
-                                 "The attachment preview is open; Merope presses Send only if you allow it.",
-                                 allow_label="Send", preapproved=pre_ok)
+    pre_ok = _send_permission(ctx, title, fname, _request_names(ctx, title, fname), str(path))
+    pargs = permit_args(title, path=str(path))
+    allowed, how = approve(ctx, FILE_TOOL, pargs, title, f"Send {fname} to {title}?",
+                           f"WhatsApp chat: {title} (checked in the chat header)\nFile: {path}\n\n"
+                           "The attachment preview is open; Merope presses Send only if you allow it.", pre_ok)
     if not allowed:
         gone = _esc_preview(ctx, win, fname)
         return failed(f"not sent: {how}" + ("; I removed the preview" if gone else ""), evidence=ev,
                       ending="SafetyStop")
     ev.append(f"send approved: {how}")
+    popped = clear_popups(ctx, win)
+    if popped:
+        ev.append(popped)
+    if not spend(ctx, FILE_TOOL, pargs):
+        gone = _esc_preview(ctx, win, fname)
+        return failed("not sent: no approval for exactly this file (used already or expired)"
+                      + ("; I removed the preview" if gone else ""), evidence=ev, ending="SafetyStop")
+    ev.append("approval used once, for exactly this file")
     btn = preview(_uniq(_tree(ctx, win)), fname)["send"]
     if btn is not None:
         m = p.ax_invoke(btn)
@@ -839,7 +1388,7 @@ def _screen_send_file(ctx, args):
             ev.append(f"new message in '{title}': {got[-1].role} '{' '.join(got[-1].name.split())[:120]}'")
             return finished(ev, f"sent {fname} to {title}")
     return failed("I pressed Send but couldn't see the new message in the chat; check WhatsApp before saying it "
-                  "went", evidence=ev, ending="CouldNotSee")
+                  "went", evidence=ev, ending="CouldNotSee", pressed_send=True)
 
 
 def a_send_text(ctx, args):
@@ -849,7 +1398,7 @@ def a_send_text(ctx, args):
     r = _api_send(ctx, args, "text")
     if r is not None:
         return r
-    return _with_note(ctx, _screen_send_text(ctx, args, text))
+    return _after_screen(ctx, _with_note(ctx, _persist(ctx, _screen_send_text, args, text)))
 
 
 def _screen_send_text(ctx, args, text):
@@ -861,20 +1410,66 @@ def _screen_send_text(ctx, args, text):
     if err:
         return err
     els = _uniq(_tree(ctx, win))
-    if preview(els)["open"]:
-        return needs_you(f"'{title}' has an unsent attachment preview open; sending text now would send it too. "
-                         "Clear it first?", evidence=ev)
     box = composer(els)
+    if box is not None and not box.value.strip() and \
+            _sent_meanwhile(ctx, "text", title, len(text_bubbles(els, text, box.rect[1]))):
+        got = text_bubbles(els, text, box.rect[1])
+        ev.append(f"you sent it yourself: '{' '.join(got[-1].name.split())[:100]}' is in '{title}'")
+        return finished(ev, f"the text is in {title} (you sent it)")
+    if preview(els)["open"]:
+        ask = f"'{title}' has an unsent attachment preview open; sending text now would send it too. Clear it first?"
+        ans = _ask(ctx, ask, ["Clear it", "Leave it"])
+        if ans is None:
+            return needs_you(ask, evidence=ev)
+        if ans == SHOW_ME:
+            ctx.show_me()
+            return _screen_send_text(ctx, args, text)
+        if _NO.match(ans) or _STOP.match(ans) or norm(ans) == "leave it":
+            return failed("not sent: you said to leave the attachment that was open", evidence=ev,
+                          ending="SafetyStop")
+        if not _esc_preview(ctx, win, ""):
+            return failed("couldn't close the attachment preview that was open", evidence=ev, ending="CouldNotSee")
+        ev.append(f"cleared the unsent attachment in '{title}' first (you said so); it was not sent")
+        els = _uniq(_tree(ctx, win))
+        box = composer(els)
     if box is None:
         return failed(f"can't find the message box in '{title}'", evidence=ev, ending="CouldNotSee")
-    if box.value.strip():
-        return needs_you(f"'{title}' already has unsent text in the message box: '{box.value.strip()[:80]}'. "
-                         "Replace it?", evidence=ev)
-    before = len(text_bubbles(els, text, box.rect[1]))
-    p.click(*box.center)
-    ctx.wait(0.15)
-    if not p.paste_text(text, verify=True):
-        return failed("the text didn't land in the message box", evidence=ev, ending="CouldNotSee")
+    mine = bool(box.value.strip()) and norm(text)[:60] in norm(box.value)     # our text, from before a take-over
+    if box.value.strip() and not mine:
+        ask = f"'{title}' already has unsent text in the message box: '{box.value.strip()[:80]}'. Replace it?"
+        ans = _ask(ctx, ask, ["Replace it", "Leave it"])
+        if ans is None:
+            return needs_you(ask, evidence=ev)
+        if ans == SHOW_ME:
+            ctx.show_me()
+            return _screen_send_text(ctx, args, text)
+        if _NO.match(ans) or _STOP.match(ans) or norm(ans) == "leave it":
+            return failed("not sent: you said to leave the text that was in the message box", evidence=ev,
+                          ending="SafetyStop")
+        p.click(*box.center)
+        p.press_combo(ctx.key("ctrl+a"))
+        p.press_combo("delete")
+        ev.append("cleared the old text in the message box (you said to replace it)")
+    if not _header_ok(ctx, win, title):
+        return failed(f"the chat header doesn't show '{title}' any more; I didn't type anything", evidence=ev,
+                      ending="CouldNotSee")
+    ev.append(f"chat header checked before typing: '{title}'")
+    full = _uniq(_tree(ctx, win, VERIFY_NODES))        # the newest bubbles can sit past TREE_NODES
+    fbox = composer(full) or box
+    before = getattr(ctx, "wa_counts", {}).get(("text", norm(title)), len(text_bubbles(full, text, fbox.rect[1])))
+    lb = last_bubble(full, fbox)
+    before_last = (lb.name, tuple(lb.rect)) if lb is not None else None
+    if mine:
+        ev.append("the text was already in the message box")
+    else:
+        popped = clear_popups(ctx, win)
+        if popped:
+            ev.append(popped)
+        if not focus_composer(ctx, win, box):
+            return failed("I couldn't put the cursor in the message box (something else has the focus)", evidence=ev,
+                          ending="CouldNotSee")
+        if not p.paste_text(text, verify=True):
+            return failed("the text didn't land in the message box", evidence=ev, ending="CouldNotSee")
     els = _uniq(_tree(ctx, win))
     box2 = composer(els)
     if box2 is None or norm(text)[:60] not in norm(box2.value):
@@ -889,30 +1484,112 @@ def _screen_send_text(ctx, args, text):
         ev.append("dry run: stopped before Send; " + ("cleared the message box" if empty else
                                                      "the message box still has text, check it"))
         return result(empty, "Finished" if empty else "Failed", ev, f"dry run: text ready for '{title}' (nothing sent)")
-    pre_ok = _send_permission(ctx, title, "", _request_names(ctx, title, ""))
+    pre_ok = _send_permission(ctx, title, "", _request_names(ctx, title, ""), text)
     if pre_ok.endswith("trust for files"):
         pre_ok = ""     # the trusted chat is for files; text still follows the normal rule
     if not pre_ok and _request_names(ctx, title, "") and norm(text)[:30] in norm(ctx.user_text):
         pre_ok = "your request is the approval"
-    allowed, how = macro_consent(ctx, "send", f"Send this to {title}?", f"WhatsApp chat: {title}\n\n{text[:800]}",
-                                 allow_label="Send", preapproved=pre_ok)
+    allowed, how = approve(ctx, TEXT_TOOL, permit_args(title, text), title, f"Send this to {title}?",
+                           f"WhatsApp chat: {title}\n\n{text[:800]}", pre_ok)
     if not allowed:
         p.press_combo(ctx.key("ctrl+a"))
         p.press_combo("delete")
         return failed(f"not sent: {how}; I cleared the message box", evidence=ev, ending="SafetyStop")
     ev.append(f"send approved: {how}")
-    p.press_combo("enter")
-    for _ in range(30):
+    r, text = _commit_text(ctx, win, title, text, ev)
+    if r is not None:
+        return r
+    ocr_before = _ocr_count(ctx, win, text)
+    p.press_combo("enter")                     # Enter in the message box; never the Send button (learned)
+    ctx.step("pressed Enter in the message box")
+    return _confirm_text(ctx, win, title, text, ev, before, before_last, ocr_before)
+
+
+def _header_ok(ctx, win, title) -> bool:
+    """Right before typing: the conversation header / message box still name the chat (learned: verify the chat
+    header before typing; mixed Arabic/English names)."""
+    els = _uniq(_tree(ctx, win))
+    now = open_title(els)
+    return bool(header_names(els, title)) and (not now or same_chat(now, title) or norm(title) in norm(now))
+
+
+def _commit_text(ctx, win, title, text, ev):
+    """The last look before Enter: no popup in the way, the message box holds exactly the approved text, and the
+    one-use permit for exactly that text is there. Changed text asks again.
+    -> (a result to stop with, None) or (None, the exact text that goes out)."""
+    popped = clear_popups(ctx, win)
+    if popped:
+        ev.append(popped)
+    box = composer(_uniq(_tree(ctx, win)))
+    if box is None:
+        return failed(f"the message box in '{title}' went away before Send; nothing sent", evidence=ev,
+                      ending="CouldNotSee"), None
+    have = box.value.strip()
+    if not have:
+        return failed(f"the message box in '{title}' is empty again before Send; nothing sent", evidence=ev,
+                      ending="CouldNotSee"), None
+    if not same_text(have, text):
+        ev.append(f"the message box changed after you approved it: '{have[:80]}'")
+        allowed, how = approve(ctx, TEXT_TOOL, permit_args(title, have), title, f"The message changed. Send this "
+                               f"to {title}?", f"WhatsApp chat: {title}\n\n{have[:800]}", "")
+        if not allowed:
+            return failed(f"not sent: the text changed and {how}", evidence=ev, ending="SafetyStop"), None
+        ev.append(f"the changed text was approved: {how}")
+    if not spend(ctx, TEXT_TOOL, permit_args(title, have)):
+        return failed("not sent: no approval for exactly this text (it changed, was used already, or expired)",
+                      evidence=ev, ending="SafetyStop"), None
+    ev.append("approval used once, for exactly this text")
+    if not focus_composer(ctx, win, box):
+        P.refund(TEXT_TOOL, permit_args(title, have))
+        return failed("the message box lost the keyboard focus before Send; nothing sent", evidence=ev,
+                      ending="CouldNotSee"), None
+    return None, have
+
+
+def _ocr_count(ctx, win, text):
+    els = _uniq(_tree(ctx, win, VERIFY_NODES))
+    lines = ocr_lines(ctx, conversation_rect(els, win, composer(els)))
+    return None if lines is None else ocr_hits(text, lines)
+
+
+def _confirm_text(ctx, win, title, text, ev, before, before_last, ocr_before):
+    """After Enter: the newest outgoing bubble says the text (accessibility tree), or OCR of the conversation shows
+    it once more than before. A popup that took the Enter is cleared and Enter pressed once more, only while the
+    message box still holds the text (then nothing went out yet). Honest: no proof = not reported as sent."""
+    p = ctx.p
+    retried = False
+    for i in range(30):
         if not ctx.wait(0.4):
             break
-        els = _uniq(_tree(ctx, win))
-        box3 = composer(els)
-        got = text_bubbles(els, text, box3.rect[1] if box3 else None)
-        if box3 is not None and not box3.value.strip() and len(got) > before:
-            ev.append(f"new message in '{title}': '{' '.join(got[-1].name.split())[:100]}'")
+        els = _uniq(_tree(ctx, win, VERIFY_NODES))
+        ok, why = sent_by_tree(els, text, before, before_last)
+        if ok:
+            ev.append(f"in '{title}': {why}")
             return finished(ev, f"sent the text to {title}")
-    return failed("pressed Enter but couldn't see the new message; check WhatsApp", evidence=ev,
-                  ending="CouldNotSee")
+        box = composer(els)
+        if box is not None and same_text(box.value, text) and i in (4, 12) and not retried:
+            # the text is still in the box, so nothing went out: after a popup took the Enter (or, at ~5 s, the
+            # Enter went nowhere) press it once more; WhatsApp empties the box the moment it sends
+            popped = clear_popups(ctx, win) or ("the text was still in the message box" if i == 12 else "")
+            if popped:
+                ev.append(popped)
+                if focus_composer(ctx, win, box):
+                    retried = True
+                    p.press_combo("enter")
+                    ctx.step("pressed Enter again after clearing the popup (the text hadn't gone)")
+        if box is not None and not box.value.strip() and i in (6, 16, 29) and ocr_before is not None:
+            n = _ocr_count(ctx, win, text)
+            if n is not None and n > ocr_before:
+                ev.append(f"in '{title}': the text shows in the chat once more than before (OCR)")
+                return finished(ev, f"sent the text to {title}")
+    els = _uniq(_tree(ctx, win, VERIFY_NODES))
+    box = composer(els)
+    if box is not None and same_text(box.value, text):
+        P.refund(TEXT_TOOL, permit_args(title, text))      # nothing went out: the one approval still stands
+        return failed("pressed Enter but the text is still in the message box, so it wasn't sent", evidence=ev,
+                      ending="CouldNotSee")
+    return failed("pressed Enter and the message box emptied, but I couldn't see the new message in the chat; "
+                  "check WhatsApp before saying it went", evidence=ev, ending="CouldNotSee", pressed_send=True)
 
 
 ACTIONS = {"send_file": a_send_file, "send_text": a_send_text, "open_chat": a_open_chat}

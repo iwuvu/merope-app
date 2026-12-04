@@ -51,9 +51,10 @@ def _signature():
 
 
 class InputBlocker:
-    def __init__(self, on_escape=None, max_s: float = 300.0):
+    def __init__(self, on_escape=None, max_s: float = 300.0, watch_only: bool = False):
         self.on_escape = on_escape
         self.max_s = max_s
+        self.watch_only = bool(watch_only)   # app recipes: never hold anything back, only report the user's input
         self.sig = _signature()
         self.paused = False
         self.escaped = False
@@ -71,14 +72,14 @@ class InputBlocker:
     # ---- decisions (pure, testable)
     def decide_key(self, vk: int, extra: int, down: bool) -> str:
         """'pass' | 'block' | 'escape' for one keyboard event."""
-        if extra == self.sig or self.paused or self._expired():
+        if extra == self.sig or self.paused or self._expired() or self.watch_only:
             return "pass"
         if vk == VK_ESCAPE:
             return "escape" if down else "pass"
         return "pass" if self.leading else "block"
 
     def decide_mouse(self, extra: int) -> str:
-        if extra == self.sig or self.paused or self._expired() or self.leading:
+        if extra == self.sig or self.paused or self._expired() or self.leading or self.watch_only:
             return "pass"
         return "block"
 

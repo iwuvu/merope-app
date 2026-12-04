@@ -155,6 +155,11 @@ class Watchdog:
     def beat(self):
         self.last = self.clock()
 
+    def hold(self, seconds: float):
+        """Time spent waiting for a person (a live approval card) doesn't count towards the run's limit."""
+        self.started += max(0.0, float(seconds))
+        self.beat()
+
     def check(self) -> str | None:
         now = self.clock()
         if self.idle_s > 0 and now - self.last >= self.idle_s:
@@ -196,8 +201,19 @@ def job_permission_mode(merope_mode: str, jobs_bypass: bool = False) -> str:
     return "auto"
 
 
-def permission_args(mode: str, tools: list[str]) -> list[str]:
-    """tools may hold "default": every built-in Claude Code tool (tasks), plus any mcp__ names."""
+MODE_STRICTNESS = ("ask", "auto", "full")      # strictest first (Suparagent routine_service._STRICTNESS)
+
+
+def stricter_mode(*modes) -> str:
+    """The strictest of Merope permission modes (ask < auto < full); unknown values are ignored."""
+    known = [str(m).lower() for m in modes if str(m or "").lower() in MODE_STRICTNESS]
+    return min(known, key=MODE_STRICTNESS.index) if known else "auto"
+
+
+def permission_args(mode: str, tools: list[str], live: bool = False) -> list[str]:
+    """tools may hold "default": every built-in Claude Code tool (tasks), plus any mcp__ names. live: the run
+    asks Merope over stdin (merope/live_approval.py), so ask mode pre-approves only the read-only tools and the
+    rest come to the user's card one call at a time."""
     builtin = [t for t in tools if not t.startswith("mcp__")]
     if "default" in builtin:
         builtin = ["default"]
@@ -207,24 +223,32 @@ def permission_args(mode: str, tools: list[str]) -> list[str]:
             (["--allowedTools", ",".join(pre)] if pre else [])
     if mode == "bypassPermissions":
         return ["--permission-mode", "bypassPermissions", "--tools", ",".join(builtin)]
-    return ["--permission-mode", "acceptEdits", "--tools", ",".join(builtin), "--allowedTools", ",".join(tools)]
+    allowed = [t for t in tools if t in AUTO_PREAPPROVED] if live else tools
+    return ["--permission-mode", "acceptEdits", "--tools", ",".join(builtin)] +         (["--allowedTools", ",".join(allowed)] if allowed else [])
 
 
 def build_command(exe: str, prompt: str, *, model: str, folder: str, tools: list[str], system: str,
                   mcp_config: str | None = None, resume: str | None = None, permission_mode: str = "acceptEdits",
-                  add_dirs: list[str] | None = None) -> list[str]:
+                  add_dirs: list[str] | None = None, live: bool = False) -> list[str]:
     """claude -p headless, stream-json, only the listed tools available. permission_mode: acceptEdits (edits
     auto-accepted, listed tools allowed), auto (Claude Code's auto-mode classifier) or bypassPermissions.
-    add_dirs: extra folders the job may work in (one --add-dir each, after the job folder)."""
+    add_dirs: extra folders the job may work in (one --add-dir each, after the job folder).
+    live: live approval (merope/live_approval.py): the prompt is NOT on the command line; it goes in on stdin as
+    one stream-json message, stdin stays open, and every permission question comes back as a can_use_tool
+    control request that Merope answers on stdin."""
     if permission_mode not in PERMISSION_MODES:
         permission_mode = "acceptEdits"
     dirs = ["--add-dir", folder]
     for d in add_dirs or []:
         if d and str(d) != str(folder):
             dirs += ["--add-dir", str(d)]
-    cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--model", model or "sonnet",
-           *permission_args(permission_mode, tools)[:2], *dirs, *permission_args(permission_mode, tools)[2:],
-           "--append-system-prompt", system, "--setting-sources", "local"]
+    perm = permission_args(permission_mode, tools, live)
+    head = [exe, "-p"] if live else [exe, "-p", prompt]
+    cmd = [*head, "--output-format", "stream-json", "--verbose", "--model", model or "sonnet",
+           *perm[:2], *dirs, *perm[2:], "--append-system-prompt", system, "--setting-sources", "local"]
+    if live:
+        from .live_approval import STDIO_ARGS
+        cmd += STDIO_ARGS
     if resume:
         cmd += ["--resume", resume]
     cmd += ["--mcp-config", mcp_config, "--strict-mcp-config"] if mcp_config else ["--strict-mcp-config"]
@@ -549,6 +573,8 @@ def normalize_routine(r: dict) -> dict:
            "failures": 0, "approved": False, "created": time.time(), "last_run": None}
     if r.get("agent"):
         out["agent"] = str(r["agent"])[:24]
+    if str(r.get("mode") or "").lower() in ("auto", "ask", "full"):
+        out["mode"] = str(r["mode"]).lower()      # the routine's own permission mode (the stricter one wins)
     once = once_time(r)
     if once is not None:              # a one-shot: "in 30 minutes" / "on 2026-12-01 09:00"
         if once < time.time() - 60:

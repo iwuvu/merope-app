@@ -11,6 +11,11 @@ Atlas fixes files, ...). It is stored on the job (`agent`), speaks the job's upd
 ("Electra here. ..."), shows on the dock card ("Electra · <title>") and writes its SUMMARY in character.
 Watchdog: a run with no output for jobs.idle_minutes (20) is stopped and marked Failed (Retry resumes it); a run
 past jobs.timeout_minutes asks "Keep going?" (NeedsYou, keep_going) instead of failing when it has a session.
+
+Voice hand-off (merope/results.py): start_job / do_task give the model a short receipt to say now ("Electra's on
+flight prices."). A job's real news (result, question, failure) goes into a durable queue (data/pending/results) and
+is spoken at the next quiet moment as an aside with a bridge, verdict first; it is never dropped. Chatter ("I'm on
+...", reminders) stays in memory (held) and is dropped when the user talks over Merope (bargein.py's "barge_in").
 """
 import json
 import os
@@ -26,6 +31,7 @@ from pathlib import Path
 
 from . import agents_cast as ac
 from . import jobs_core as core
+from . import results as R
 from .config import ROOT
 from .oshelp import startfile
 from .tools import Tool
@@ -59,6 +65,8 @@ class JobManager:
         self.data.mkdir(parents=True, exist_ok=True)
         self.store = core.JobStore(self.data / "jobs.json")
         self.store.recover()
+        # real news waiting to be spoken (survives a restart); tests with their own folder keep it there
+        self.results = R.ResultQueue(R.DIR if self.data == DATA else self.data / "pending-results")
         self.lock = threading.RLock()
         self.procs: dict[str, subprocess.Popen] = {}
         self.running: set[str] = set()
@@ -128,11 +136,48 @@ class JobManager:
         m = str((self.app.cfg.get("permissions") or {}).get("mode", DEFAULT_MODE)).lower()
         return m if m in MODES else DEFAULT_MODE
 
-    def permission_mode(self) -> str:
+    def permission_mode(self, job: dict | None = None) -> str:
         """Claude Code --permission-mode for jobs: auto -> auto, ask -> acceptEdits, full -> bypassPermissions
-        only when permissions.jobs_bypass is on too (else auto)."""
+        only when permissions.jobs_bypass is on too (else auto). With a job: its effective_mode."""
         perms = self.app.cfg.get("permissions") or {}
-        return core.job_permission_mode(self.merope_mode(), bool(perms.get("jobs_bypass")))
+        mode = self.effective_mode(job) if job else self.merope_mode()
+        return core.job_permission_mode(mode, bool(perms.get("jobs_bypass")))
+
+    def effective_mode(self, job: dict | None) -> str:
+        """The sister's mode (jobs.sister_modes[key], else Merope's permissions.mode); a routine run takes the
+        stricter of that and the routine's own mode, so a routine never approves more than its sister would
+        (Suparagent routine_service.effective_approval_mode)."""
+        own = str((self.cfg.get("sister_modes") or {}).get(str((job or {}).get("agent") or "")) or "").lower()
+        mode = own if own in core.MODE_STRICTNESS else self.merope_mode()
+        rid = (job or {}).get("routine_id")
+        r = next((x for x in self.routines if rid and x.get("id") == rid), None)
+        if r and r.get("mode"):
+            mode = core.stricter_mode(mode, r["mode"])
+        return mode
+
+    def live_on(self) -> bool:
+        """Live approval (merope/live_approval.py): sisters ask while they work. jobs.live_approval, default on."""
+        return bool(self.cfg.get("live_approval", True))
+
+    def _live_answer(self, job: dict, req: dict, cancelled, log_path: Path | None = None) -> dict:
+        """The control_response for one control request from a running job (blocks while a person decides)."""
+        from . import live_approval as la
+        if req.get("unsupported"):
+            return la.error_payload(req["request_id"])
+        broker = la.get(self.app, self.data)
+        try:
+            payload, outcome = broker.decide(job, self.persona_for(job), req, cancelled)
+        except Exception as e:  # noqa: BLE001 - never approve on an error
+            traceback.print_exc()
+            payload, outcome = la.deny_payload(req["request_id"], f"Merope couldn't ask the user ({e})."), "error"
+        if log_path is not None:
+            try:
+                with open(log_path, "a", encoding="utf-8", newline="\n") as f:
+                    f.write(json.dumps({"t": core.now_iso(), "tool": req.get("tool"), "outcome": outcome,
+                                        "input": req.get("input")}, ensure_ascii=False) + "\n")
+            except OSError:
+                pass
+        return payload
 
     def commands_on(self) -> bool:
         """Bash for jobs: jobs.allow_commands when the user set it; else on in auto/full (Claude Code's auto-mode
@@ -304,12 +349,19 @@ class JobManager:
         (self.data / "learned.json").write_text(json.dumps(cur[-40:], indent=1, ensure_ascii=False), encoding="utf-8")
 
     # ------------------------------------------------------------------------------------------ notify
-    def announce(self, text: str, job: dict | None = None):
+    def announce(self, text: str, job: dict | None = None, kind: str = "chatter"):
         """Say a job update aloud when jobs.speak_updates is on (default) and it's a good moment
         (proactive.quiet_reason: not mid-turn, not in a call, a full-screen app or Focus assist).
-        With a job: its agent says it, in the agent's voice, prefixed by its name ("Electra here. ...")."""
+        With a job: its agent says it, in the agent's voice, prefixed by its name ("Electra here. ...").
+        kind "result" / "question" / "error": real news, kept in the durable queue (merope/results.py) and spoken as
+        an aside with a bridge, now if it's quiet, else at the next quiet moment. "chatter": held in memory and
+        dropped when the user barges in. True when it was spoken now."""
         if not self.cfg.get("speak_updates", True):
             return False
+        if kind in R.KINDS:
+            self.results.add(kind, text, (job or {}).get("id", ""), (job or {}).get("title", ""),
+                             self.persona_for(job)["name"] if job else "")
+            return self.deliver_results() > 0
         try:
             from . import proactive
             quiet = proactive.quiet_reason(self.app)
@@ -326,6 +378,61 @@ class JobManager:
         return True
 
     HELD_MAX_AGE_S = 4 * 3600
+    QUIET_AFTER_SPEECH_S = 1.5     # a result waits this long after Merope stops talking (an aside, not a pile-on)
+
+    def speaker_busy(self) -> bool:
+        """Merope is talking (or just stopped), or the user is recording: not the moment for an aside."""
+        sp = getattr(self.app, "speaker", None)
+        if sp is not None:
+            if getattr(sp, "playing", False):
+                return True
+            if time.time() - float(getattr(sp, "last_end", 0) or 0) < self.QUIET_AFTER_SPEECH_S:
+                return True
+        rec = getattr(self.app, "recorder", None)
+        if rec is not None and getattr(rec, "_stream", None):
+            return True
+        bi = getattr(self.app, "bargein", None)
+        return bool(bi is not None and getattr(bi, "capturing", False))
+
+    def deliver_results(self) -> int:
+        """Speak the queued real news (oldest first, at most 3) if it's a quiet moment. Each item leaves the queue
+        only once its line was heard (the speaker's after_all; a barge-in settles it via on_barge_in)."""
+        if not self.cfg.get("speak_updates", True):
+            return 0
+        try:
+            from . import proactive
+            if proactive.quiet_reason(self.app):
+                return 0
+        except Exception:  # noqa: BLE001
+            pass
+        if self.speaker_busy():
+            return 0
+        items = self.results.ready()[:3]
+        sp = getattr(self.app, "speaker", None)
+        for it in items:
+            job = self.store.get(it.get("job_id")) if it.get("job_id") else None
+            self.results.sent(it["id"])
+            self.app.earcon(R.EARCON.get(it.get("kind"), "result-arriving"))
+            line = R.spoken_line(it)
+            if job is None or job.get("kind") == "task":
+                self.app.speak(line)
+            else:
+                self.speak_as(self.persona_for(job), line)
+            if sp is not None and hasattr(sp, "after_all"):   # runs only if nothing cut the line off
+                sp.after_all(lambda iid=it["id"]: self.results.done(iid))
+            else:
+                self.results.done(it["id"])
+        return len(items)
+
+    def drop_chatter(self):
+        with self.lock:
+            self.held = []
+
+    def on_barge_in(self, heard=(), unheard=(), **_):
+        """The user talked over Merope (merope/bargein.py): queued chatter goes, results stay (heard ones are done,
+        the rest are said again at the next quiet moment)."""
+        self.drop_chatter()
+        self.results.settle(list(heard or []), list(unheard or []))
     NUDGE_AFTER_S = 2 * 3600
 
     def deliver_held(self) -> int:
@@ -338,6 +445,8 @@ class JobManager:
                 return 0
         except Exception:  # noqa: BLE001
             pass
+        if self.speaker_busy():
+            return 0
         with self.lock:
             items, self.held = self.held, []
         fresh = [(t, text, jid) for t, text, jid in items if time.time() - t < self.HELD_MAX_AGE_S]
@@ -483,6 +592,8 @@ class JobManager:
                       "bypassPermissions": "Permissions: FULL ACCESS, nothing is checked"}[pm])
         if not self.commands_on():
             lines.append("Commands (Bash) are off; file edits outside the folder need the task to name them.")
+        if self.live_on() and pm != "bypassPermissions":
+            lines.append("While it works, anything risky comes back to you as a card (no answer in 10 minutes = no).")
         return "\n".join(lines)
 
     def ask_start(self, task, title) -> bool:
@@ -583,6 +694,7 @@ class JobManager:
         if jid in self.running:
             return "error: the job is still working; wait or stop it first"
         self.store.update(jid, user_notes=((job.get("user_notes") or []) + [text[:500]])[-6:])
+        self.results.drop_job(jid)   # answered: her queued question is no longer news
         from .followup import with_screen  # builder Q: the follow-up brings the current screenshot
         prompt = with_screen(self.app, job["folder"], text)
         with self.lock:
@@ -650,6 +762,7 @@ class JobManager:
         if job["state"] in ("Working", "Queued"):
             self.stop(jid)
         self.store.update(jid, archived=True)
+        self.results.drop_job(jid)
         try:
             self.app.fx.send(op="job_remove", id=jid)
         except Exception:  # noqa: BLE001
@@ -701,20 +814,24 @@ class JobManager:
                                            f"{Path.home()}.)")
         else:
             first = prompt if resume else (f"{prompt}\n\n(Job folder: {folder}. Save results in output\\.)")
-        pmode = self.permission_mode()
+        pmode = self.permission_mode(job)
+        live = self.live_on()
         cmd = core.build_command(self.exe, first, model=self.cfg.get("model", "sonnet"), folder=str(folder),
                                  tools=tools, system=self.system_prompt(job), mcp_config=mcp_path, resume=resume,
-                                 permission_mode=pmode, add_dirs=(job.get("add_dirs") or []) + [str(self._skills_dir())])
+                                 permission_mode=pmode, add_dirs=(job.get("add_dirs") or []) + [str(self._skills_dir())],
+                                 live=live)
         timeout = timeout or float(self.cfg.get("timeout_minutes", 30)) * 60
         self._set(jid, state="Working", detail="Starting" + (f" (skipped {'; '.join(skipped)})" if skipped else ""),
                   error="", runs=int(job.get("runs") or 0) + 1, keep_going=False, retryable=False, stop_reason="")
-        self.app.earcon("agent-launch")
         n = int(job.get("runs") or 0) + 1
-        if n == 1:
+        if not (n == 1 and job.get("receipted")):   # the hand-off already chimed task-sent
+            self.app.earcon("agent-launch")
+        if n == 1 and not job.get("receipted"):     # a voice turn already said the receipt: no "I'm on" chatter
             self.announce(f"I'm on '{job['title']}'.", job)
         err_f = open(meta / f"stderr-{n}.txt", "w", encoding="utf-8", errors="replace")
         log_f = open(meta / f"stream-{n}.jsonl", "w", encoding="utf-8", errors="replace")
-        p = subprocess.Popen(cmd, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err_f,
+        p = subprocess.Popen(cmd, cwd=folder, stdin=subprocess.PIPE if live else subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=err_f,
                              text=True, encoding="utf-8", errors="replace", env=core.clean_env(env_extra),
                              creationflags=CREATE_NO_WINDOW | NEW_GROUP,
                              **({} if sys.platform == "win32" else {"start_new_session": True}))
@@ -722,6 +839,9 @@ class JobManager:
             self.procs[jid] = p
             if jid in self.stopping:
                 _kill(p)
+        if live:   # the prompt goes in on stdin; stdin stays open for the answers to permission questions
+            from . import live_approval as la
+            _send(p, la.user_message_line(first))
         wd = core.Watchdog(self.idle_minutes() * 60, timeout, clock=self.clock)
         done = threading.Event()
 
@@ -739,7 +859,18 @@ class JobManager:
             for line in p.stdout:
                 wd.beat()
                 log_f.write(line)
+                req = la.control_request(line) if live and '"control_request"' in line else None
+                if req is not None:
+                    t0 = self.clock()
+                    payload = self._live_answer(
+                        self.store.get(jid) or job, req,
+                        lambda: jid in self.stopping or p.poll() is not None, meta / "approvals.jsonl")
+                    wd.hold(self.clock() - t0)       # waiting for a person isn't the sister running long
+                    _send(p, json.dumps(payload, ensure_ascii=False))
+                    continue
                 msg = st.feed(line)
+                if live and st.done:
+                    _close_stdin(p)                   # the turn is over: let the CLI exit
                 if st.session_id and st.session_id != job.get("session_id"):
                     job = self.store.update(jid, session_id=st.session_id) or job
                 if msg:
@@ -780,9 +911,9 @@ class JobManager:
         if reason == "idle":
             err = core.IDLE_ERROR.format(n=core.minutes_word(self.idle_minutes()))
             self._set(jid, state="Failed", error=err, detail=err, retryable=True, stop_reason="idle")
-            self.app.earcon("agent-close")
             self.app.log("sys", f"Job '{title}': {err}")
-            self.announce(f"'{title}' made no progress, so I stopped it. You can retry it from Jobs.", job)
+            if not self.announce("It made no progress, so I stopped it. You can retry it from Jobs.", job, "error"):
+                self.app.earcon("error")
             self._routine_done(job, False)
             return self.store.get(jid)
         if reason == "limit":
@@ -791,13 +922,13 @@ class JobManager:
                 ask = f"I've worked on this for {limit}. Keep going?"
                 self._set(jid, state="NeedsYou", ask=ask, keep_going=True, stop_reason="limit",
                           detail=f"Needs you: {ask}")
-                self.app.earcon("agent-needs-you")
                 self.app.log("sys", f"Job '{title}' reached the time limit and asks to keep going.")
-                self.announce(f"'{title}' is taking longer than {limit}. Should I keep going?", job)
+                if not self.announce(f"It's taking longer than {limit}. Should I keep going?", job, "question"):
+                    self.app.earcon("needs-decision")
                 return self.store.get(jid)
             err = f"Stopped at the {limit} time limit"
             self._set(jid, state="Failed", error=err, detail=err, retryable=True, stop_reason="limit")
-            self.app.earcon("agent-close")
+            self.app.earcon("error")
             self.app.log("sys", f"Job '{title}': {err}")
             self._routine_done(job, False)
             return self.store.get(jid)
@@ -811,9 +942,9 @@ class JobManager:
                 err = err or f"claude exited {p.returncode}"
             self._set(jid, state="Failed", error=err, detail=f"Failed: {err[:100]}", retryable=True,
                       stop_reason="error")
-            self.app.earcon("agent-close")
             self.app.log("sys", f"Job failed: {title}: {err[:300]}")
-            self.announce(f"'{title}' didn't finish. You can retry it from Jobs.", job)
+            if not self.announce("It didn't finish. You can retry it from Jobs.", job, "error"):
+                self.app.earcon("error")
             self._remember(job, err[:200], "", "Failed")
             self._routine_done(job, False)
             return self.store.get(jid)
@@ -833,9 +964,9 @@ class JobManager:
         if fin["ask"]:
             self._set(jid, state="NeedsYou", ask=fin["ask"], summary=fin["summary"], answer=fin["answer"],
                       detail=f"Needs you: {fin['ask']}")
-            self.app.earcon("agent-needs-you")
             self.app.log("sys", f"Job '{title}' needs you: {fin['ask']}")
-            self.announce(f"I need you for '{title}': {fin['ask']}", job)
+            if not self.announce(fin["ask"], job, "question"):
+                self.app.earcon("needs-decision")
             self._routine_done(job, True)
         elif job.get("routine_id") and fin["summary"].strip().strip(".").upper() == "[SILENT]":
             self._set(jid, state="Done", ask="", summary="Nothing new", answer=fin["answer"], detail="Nothing new")
@@ -848,10 +979,10 @@ class JobManager:
             self._set(jid, state="Done", ask="", summary=fin["summary"], answer=fin["answer"],
                       detail=fin["summary"] + (" (no evidence reported: not checked)" if unproven else ""),
                       evidence=evidence or ("none reported" if unproven else ""))
-            self.app.earcon("agent-done")
             self.app.log("sys", f"Job done: {title}: {fin['summary']}" + (f"\n{fin['answer']}" if fin["answer"] else "")
                          + (f"\nEvidence: {evidence}" if evidence else "\nEvidence: none reported" if unproven else ""))
-            self.announce(fin["summary"] or f"'{title}' is done.", job)
+            if not self.announce(fin["summary"] or "It's done.", job, "result"):
+                self.app.earcon("agent-done")   # finished; the result is spoken at the next quiet moment
             self._routine_done(job, True)
             self._skill_review(self.store.get(jid) or job, st, fin)
             self._routine_note(job, fin)
@@ -922,7 +1053,7 @@ class JobManager:
                         started.append(job["id"])
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
-        for fn in (self.deliver_held, self.nudge_waiting):
+        for fn in (self.deliver_results, self.deliver_held, self.nudge_waiting):
             try:
                 fn()
             except Exception:  # noqa: BLE001
@@ -980,6 +1111,28 @@ def _title_from(task: str) -> str:
     words = task.split()
     t = " ".join(words[:6])
     return (t[:50] + "…") if len(t) > 50 or len(words) > 6 else t
+
+
+def _send(p, line: str) -> bool:
+    """One line to a live job's stdin. False when it can't be written (no pipe, closed, the process ended)."""
+    w = getattr(p, "stdin", None)
+    if w is None:
+        return False
+    try:
+        w.write(line.rstrip("\n") + "\n")
+        w.flush()
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _close_stdin(p):
+    w = getattr(p, "stdin", None)
+    try:
+        if w is not None and not w.closed:
+            w.close()
+    except (OSError, ValueError, AttributeError):
+        pass
 
 
 def _kill(p: subprocess.Popen):
@@ -1086,6 +1239,17 @@ def spawn_policy(mgr, policy=True, running=True) -> str:
 
 
 # ============================================================================================== plugin
+def handed_off(app, mgr: JobManager, job: dict, who: str) -> str:
+    """Work was just handed to a sister (or to Merope's own task runner): mark the job receipted (no "I'm on it"
+    chatter later), chime task-sent, and return the receipt line the model says now."""
+    try:
+        mgr.store.update(job["id"], receipted=True)
+    except Exception:  # noqa: BLE001
+        pass
+    app.earcon("task-sent")
+    return R.receipt(who, job.get("title", ""), self_task=job.get("kind") == "task")
+
+
 def _register_tools(app, mgr: JobManager):
     def start_job(args, ctx):
         task = str(args.get("task", "")).strip()
@@ -1098,7 +1262,10 @@ def _register_tools(app, mgr: JobManager):
         if job.get("_duplicate"):
             return (f"already running: {who} is on this as job {job['id']} '{job['title']}' ({job['state']}). "
                     "Don't start it again; use tell_sister to add to it.")
-        return f"ok: job {job['id']} '{job['title']}' is {job['state']}, run by {who}. The user hears when it's done."
+        line = handed_off(app, mgr, job, who)
+        return (f"ok: job {job['id']} '{job['title']}' is {job['state']}, run by {who}. Say only this short receipt "
+                f"in one SAY line, then go on with the conversation: \"{line}\" Never say it's done or guess the "
+                "result: she reports back and the user hears it later by itself.")
 
     def job_status(args, ctx):
         jid = args.get("id")
@@ -1171,9 +1338,10 @@ def _register_tools(app, mgr: JobManager):
         job = mgr.start(task, str(args.get("title", "")), kind="task", add_dirs=dirs)
         if not job:
             return "error: the user did not allow this"
+        line = handed_off(app, mgr, job, "")
         return (f"ok: started task {job['id']} '{job['title']}' (running, not done yet). The user watches its steps on "
-                "the side panel and hears when it's done. Now tell them in one short SAY line that you're on it; don't "
-                "say it worked until job_status shows Done with evidence.")
+                f"the side panel and hears when it's done. Now say only this short receipt in one SAY line: \"{line}\" "
+                "Don't say it worked until job_status shows Done with evidence.")
 
     reg = app.tools.register
     reg(Tool("do_task", "DO a change on the user's PC right now with your full Claude Code powers (edit any file "
@@ -1299,6 +1467,15 @@ def setup(app):
             threading.Thread(target=dock_event, args=(app, mgr, ev), daemon=True, name="dock-reply").start()
 
     app.on_fx_event(on_fx)
+
+    def on_state(state="", **_):   # a turn just ended: queued news is said once it has been quiet a moment
+        if state == "idle" and mgr.results.ready():
+            t = threading.Timer(mgr.QUIET_AFTER_SPEECH_S + 0.3, mgr.deliver_results)
+            t.daemon = True
+            t.start()
+    if hasattr(app, "on"):
+        app.on("state", on_state)
+        app.on("barge_in", mgr.on_barge_in)
     recent = datetime.now().timestamp() - 12 * 3600
     for j in mgr.store.list():
         try:

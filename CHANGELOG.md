@@ -4,6 +4,60 @@ Plain-language notes on what changed. Newest first. "In progress" items are bein
 
 ---
 
+## v1.6.0 · Dec 4, 2026: Show her once, she learns it; helpers ask while they work
+
+**New**
+- **Show her once and she learns it.** Say "watch me" (or "let me show you"), do the task, then say done or press Esc. She writes it up as a skill with blanks for the parts that change, asks before saving, keeps every earlier version so you can roll back, and does it herself next time.
+- **Helpers ask while they work.** A sister's risky step now shows its exact command on a card: Allow once, Always, or Deny. No answer in 10 minutes means no. Wiping a drive, formatting, diskpart or deleting system registry keys is never allowed, and a command she can't fully read always asks you.
+- **Approve from your phone.** Turn on Settings → Telegram → approvals, and when you're away the card comes to Telegram: reply 1 to allow, 2 to deny.
+- **"On it" now, the answer later.** When a sister takes a job you hear a quick "Electra's on the flight prices" and a soft tone. The result comes later as a short aside, and it's never lost, even after a restart.
+- **Talk over her and she stops.** Start speaking while she talks and she stops to listen, and knows which part you didn't hear. Settings → Voice → "Stop when I talk over her" (off by itself with Bluetooth hands-free mics).
+- **New tones** for task sent, result arriving, needs you, and error.
+
+**Fixed**
+- **WhatsApp sends that actually send.** On screen she now presses Enter (never the Send button), closes the reminder popup that stole focus, and only says "sent" when she sees your message in the chat. Each approval works once, for exactly the text you saw. She offers once a day to link WhatsApp, which works far better than the screen.
+
+---
+
+## v1.5.19 · Dec 4, 2026: Take over any task, and she never just stops
+
+**New**
+- **Take over during app tasks too.** While Merope works in an app (WhatsApp, files, mail…), grab the mouse or keyboard and she pauses. The border says "You're leading — I'm watching". After you've been still for about 4 seconds, she saves what you showed her and carries on from where you left off. If you opened the right chat yourself, she uses it, remembers the name, and goes on to send (still asking your OK first).
+- **"I'll show you" on every question.** When she asks something, you can pick "I'll show you", do it yourself, and she learns from it.
+
+**Fixed**
+- **She doesn't give up halfway.** A chat she can't find, several chats that match, or a step she couldn't see now gets a question instead of an end. Only "no" or "stop" ends a task. She never sends a message twice.
+
+---
+
+## v1.5.18 · Dec 4, 2026: Hears you better, free in the cloud
+
+**New**
+- **Cloud speech recognition, with a free option.** In Settings → Models → Speech recognition, add a free Groq key from console.groq.com → API Keys. Merope then hears you with Whisper large-v3 in the cloud, the bigger model, which handles names and accents better.
+  - ElevenLabs Scribe (your ElevenLabs key) and OpenAI gpt-4o-transcribe also work.
+  - If one fails or runs out, the next one is used, and the model on this PC always answers last.
+  - Your voice goes to a service only when you've added its key.
+- **She hears the names you use.** Names you confirmed before (like Alwarith) and the sisters' names are given to the recogniser as hints. A close miss ("Lwarth") is put back to the right name.
+
+**Fixed**
+- **Crash reports.** If Merope ever closes by itself, she now writes where it happened to `data/crash.log`, so the cause can be found and fixed.
+
+---
+
+## v1.5.17 · Dec 4, 2026: "Lwarth" finds الوارث
+
+**Fixed**
+- **Names heard without their "A" are found.** Speech-to-text often drops the "A" of "Al" ("Lwarth" for Alwarith). Merope now reads a leading L before a consonant as "Al-". She searches WhatsApp for "الو" instead of just "ل", which matched far too many chats and stalled the search.
+
+---
+
+## v1.5.16 · Dec 4, 2026: The mic comes back on its own
+
+**Fixed**
+- **Talking to Merope gave pure silence after earbuds connected.** If your earbuds or mic connected after Merope started, she kept listening to a device list from before. Every recording was silent until you restarted her. Now, when a recording comes back completely silent, she reloads the sound devices and reopens the mic, so your next try works.
+
+---
+
 ## v1.5.15 · Dec 4, 2026: Chat with helpers, WhatsApp by link, and she gets better with every task
 
 **New**

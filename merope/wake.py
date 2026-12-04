@@ -420,6 +420,9 @@ class Listener:
             return "push_to_talk"
         if self._tts_busy():
             return "speaking"
+        bi = getattr(self.app, "bargein", None)
+        if bi is not None and getattr(bi, "capturing", False):
+            return "barge_in"     # merope/bargein.py is taking the user's words that cut Merope off
         r = self.ctx_reason
         if r:
             return r

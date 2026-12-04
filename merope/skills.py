@@ -4,7 +4,11 @@ A skill is a short how-to for a KIND of task, learned from real work. Format (He
 
     data/skills/<name>/SKILL.md        ---\\nname: <name>\\ndescription: <one line, <= 90 chars>\\n---\\n<body>
     data/skills/<name>/references/*.md optional longer notes
-    data/skills/.usage.json            {name: {"used": epoch, "uses": n, "created": epoch, "by": "Electra"}}
+    data/skills/<name>/versions/<ts>-<by>.md   every earlier SKILL.md, kept on each write (by: who wrote THAT
+                                       version, merope | user; a SKILL.md changed by hand outside Merope = user).
+                                       rollback() puts one back (the current one is kept as a version first).
+    data/skills/.usage.json            {name: {"used": epoch, "uses": n, "created": epoch, "by": "Electra",
+                                               "author": "merope"|"user", "written": mtime, ...}}
     data/skills/.archive/<name>/        unused for ARCHIVE_DAYS (never deleted)
 
 How it learns (Hermes: a counter, then a background review after the reply):
@@ -35,6 +39,8 @@ REVIEW_TOOL_CALLS = 8
 VOICE_TOOL_CALLS = 5
 ARCHIVE_DAYS = 45
 INDEX_MAX = 40
+VERSIONS = "versions"
+MAX_VERSIONS = 30
 _lock = threading.Lock()
 
 # the standing line (Hermes' current wording; the older "after 5+ tool calls, save..." tripped a subscription filter)
@@ -140,7 +146,8 @@ def view(name, base=None, touch=True) -> str | None:
     if not f.is_file():
         return None
     text = f.read_text(encoding="utf-8")
-    refs = sorted(p.relative_to(f.parent).as_posix() for p in f.parent.rglob("*") if p.is_file() and p != f)
+    refs = sorted(p.relative_to(f.parent).as_posix() for p in f.parent.rglob("*")
+                  if p.is_file() and p != f and p.relative_to(f.parent).parts[0] != VERSIONS)
     if touch:
         with _lock:
             u = _usage(base)
@@ -179,16 +186,125 @@ def create(name, description, body, by="", base=None) -> str:
         dup = similar(n, desc, base)
         if dup:
             return f"error: skill '{dup}' already covers this; patch it instead"
-        d = _base(base) / n
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "SKILL.md").write_text(_render(n, desc, body), encoding="utf-8")
         u = _usage(base)
         u[n] = {"uses": 0, "used": time.time(), "created": time.time(), "by": by}
-        _save_usage(u, base)
+        _write_md(n, _render(n, desc, body), by, base, u)
     return f"ok: created skill {n}"
 
 
-def patch(name, old, new, base=None) -> str:
+# ================================================================================================ versions
+def author(by) -> str:
+    """'user' for the user (or the owner), 'merope' for Merope and her sisters."""
+    return "user" if str(by or "").strip().lower() in ("user", "me", "owner", "you") else "merope"
+
+
+def _current_author(n, f: Path, u: dict) -> str:
+    """Who wrote the SKILL.md as it is now: changed on disk since Merope last wrote it = the user (by hand)."""
+    e = u.get(n, {})
+    try:
+        if e.get("written") and f.stat().st_mtime > float(e["written"]) + 1.0:
+            return "user"
+    except OSError:
+        pass
+    return e.get("author") or "merope"
+
+
+def _write_md(n, text, by="", base=None, u=None):
+    """Every SKILL.md write (caller holds _lock): the old one goes to versions/<ts>-<its author>.md first."""
+    d = _base(base) / n
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / "SKILL.md"
+    u = _usage(base) if u is None else u
+    if f.is_file():
+        old = f.read_text(encoding="utf-8")
+        if old == text:
+            return
+        vd = d / VERSIONS
+        vd.mkdir(exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        v = vd / f"{stamp}-{_current_author(n, f, u)}.md"
+        k = 1
+        while v.exists():
+            k += 1
+            v = vd / f"{stamp}-{k}-{_current_author(n, f, u)}.md"
+        v.write_text(old, encoding="utf-8", newline="\n")
+        for extra in sorted(vd.glob("*.md"))[:-MAX_VERSIONS]:
+            try:
+                extra.unlink()
+            except OSError:
+                pass
+    f.write_text(text, encoding="utf-8", newline="\n")
+    e = u.setdefault(n, {"uses": 0, "used": time.time(), "created": time.time()})
+    e["author"] = author(by)
+    e["written"] = f.stat().st_mtime
+    _save_usage(u, base)
+
+
+def versions(name, base=None) -> list[dict]:
+    """Earlier SKILL.md versions, newest first: [{"id": file stem, "at": "20261204-120000", "by": merope|user}]."""
+    vd = _base(base) / slug(name) / VERSIONS
+    out = []
+    for v in sorted(vd.glob("*.md"), reverse=True) if vd.is_dir() else []:
+        m = re.match(r"^(\d{8}-\d{6})(?:-\d+)?-(merope|user)$", v.stem)
+        out.append({"id": v.stem, "at": m.group(1) if m else "", "by": m.group(2) if m else ""})
+    return out
+
+
+def rollback(name, version=None, by="user", base=None) -> str:
+    """Put an earlier SKILL.md back (the newest version, or the one named); the current one is kept as a version."""
+    n = slug(name)
+    d = _base(base) / n
+    if not (d / "SKILL.md").is_file():
+        return f"error: no skill {n}"
+    vs = versions(n, base)
+    if not vs:
+        return f"error: skill {n} has no earlier versions"
+    want = str(version or "").strip().removesuffix(".md")
+    pick = next((v for v in vs if v["id"] == want), None) if want else vs[0]
+    if pick is None:
+        return f"error: no version {want!r}; versions: " + ", ".join(v["id"] for v in vs[:8])
+    with _lock:
+        src = d / VERSIONS / f"{pick['id']}.md"
+        text = src.read_text(encoding="utf-8")
+        u = _usage(base)
+        _write_md(n, text, pick["by"] or by, base, u)
+        try:
+            src.unlink()        # it is the current one again
+        except OSError:
+            pass
+    return f"ok: skill {n} rolled back to the version from {pick['at'] or pick['id']} (by {pick['by'] or '?'})"
+
+
+def put(name, description, body, by="", base=None, extra=None) -> str:
+    """Create a skill, or replace one with the same name (the old SKILL.md is kept as a version). extra: more
+    keys for its .usage.json entry (a learned skill: {"source": "demo", "params": [...], "demo": file})."""
+    n = slug(name)
+    desc = " ".join(str(description or "").split())[:MAX_DESC]
+    body = str(body or "").strip()
+    if len(n) < 3 or not desc or len(body) < 40:
+        return "error: a skill needs a name, a one-line description and a body of real steps"
+    if len(body) > MAX_BODY:
+        return f"error: keep SKILL.md under {MAX_BODY} characters; put detail in references/"
+    bad = scan(desc + "\n" + body)
+    if bad:
+        return f"error: refused: the skill looks like it contains {bad!r}"
+    with _lock:
+        u = _usage(base)
+        new = n not in u or not (_base(base) / n / "SKILL.md").is_file()
+        e = u.setdefault(n, {"uses": 0, "used": time.time(), "created": time.time()})
+        if by:
+            e.setdefault("by", by)
+        e.update(extra or {})
+        _write_md(n, _render(n, desc, body), by, base, u)
+    return f"ok: {'created' if new else 'updated'} skill {n}"
+
+
+def info(name, base=None) -> dict:
+    """The .usage.json entry of a skill ({} when none)."""
+    return dict(_usage(base).get(slug(name), {}))
+
+
+def patch(name, old, new, base=None, by="merope") -> str:
     n = slug(name)
     f = _base(base) / n / "SKILL.md"
     if not f.is_file():
@@ -218,7 +334,7 @@ def patch(name, old, new, base=None) -> str:
         meta = _parse(text)
         if len(meta["body"]) > MAX_BODY:
             return f"error: SKILL.md would pass {MAX_BODY} characters; put detail in references/"
-        f.write_text(text, encoding="utf-8")
+        _write_md(n, text, by, base)
     return f"ok: patched skill {n}"
 
 
@@ -350,7 +466,15 @@ def tool_fn(base=None, by=""):
             return patch(name, args.get("old", ""), args.get("new", ""), base)
         if op == "write_file":
             return write_file(name, args.get("path"), args.get("content"), base)
-        return "error: op is list, view, create, patch or write_file"
+        if op == "versions":
+            vs = versions(name, base)
+            return "\n".join(f"{v['id']} (by {v['by']})" for v in vs) or f"skill {slug(name)} has no earlier versions"
+        if op == "rollback":
+            return rollback(name, args.get("version"), "user", base)
+        if op == "run":
+            from . import teach
+            return teach.run_text(name, args.get("params") or {}, base)
+        return "error: op is list, view, run, create, patch, write_file, versions or rollback"
     return skill
 
 
@@ -358,10 +482,12 @@ def setup(app):
     """Plugin: the skill tool, the index in Merope's prompt, voice-turn reviews, and archiving stale skills."""
     from .tools import Tool
     app.tools.register(Tool(
-        "skill", "your own how-to library: list, view a skill before a task it fits, create one for a non-trivial "
-        "workflow you worked out, patch one that was wrong or missing a step",
-        '{"op": "list|view|create|patch|write_file", "name"?: str, "description"?: str, "body"?: str, '
-        '"old"?: str, "new"?: str, "path"?: str, "content"?: str}', "safe", tool_fn(), max_result=8000))
+        "skill", "your own how-to library: list, view a skill before a task it fits, run a skill the user taught "
+        "you (params fill its {placeholders}), create one for a non-trivial workflow you worked out, patch one that "
+        "was wrong or missing a step, versions / rollback (put an earlier version back when the user says so)",
+        '{"op": "list|view|run|create|patch|write_file|versions|rollback", "name"?: str, "description"?: str, '
+        '"body"?: str, "old"?: str, "new"?: str, "path"?: str, "content"?: str, "params"?: {...}, '
+        '"version"?: str}', "safe", tool_fn(), max_result=8000))
     app.add_prompt_extra(lambda: index_text())
     try:
         moved = archive_stale()

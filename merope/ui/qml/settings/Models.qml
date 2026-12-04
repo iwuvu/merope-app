@@ -294,11 +294,52 @@ Page {
 
         Group {
             title: "Speech recognition"
-            footer: "Whisper runs on this PC. Changes here apply after Merope restarts."
+            footer: "Cloud engines hear names and accents better; your voice is sent to that service only when its key "
+                    + "is set. If one fails or runs out, the next one is used, and Whisper on this PC always answers last."
             SettingRow {
                 icon: "mic"
-                title: "Recognition model"
-                subtitle: "large-v3-turbo is accurate and fast on a GPU. small suits a CPU"
+                title: "Engine"
+                subtitle: "Auto: the first cloud engine with a key, then this PC"
+                SegmentedControl {
+                    anchors.verticalCenter: parent.verticalCenter
+                    small: true
+                    options: [{ value: "auto", label: "Auto" }, { value: "groq", label: "Groq" },
+                              { value: "elevenlabs", label: "ElevenLabs" }, { value: "openai", label: "OpenAI" },
+                              { value: "local", label: "This PC" }]
+                    value: (Config.revision, Config.get("stt.engine", "auto"))
+                    onPicked: (v) => Config.set("stt.engine", v)
+                }
+            }
+            SettingRow {
+                icon: "lock"
+                title: "Groq key (free)"
+                subtitle: "Whisper large-v3 in the cloud, free: sign up at console.groq.com, then API Keys"
+                SecretField {
+                    objectName: "groqKey"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 270
+                    placeholderText: "gsk_..."
+                    text: Merope.secretGet("groq")
+                    onEditingFinished: Merope.secretSet("groq", text)
+                }
+            }
+            SettingRow {
+                icon: "lock"
+                title: "OpenAI key"
+                subtitle: "gpt-4o-transcribe (paid). ElevenLabs Scribe uses your key from Settings, Voice"
+                SecretField {
+                    objectName: "openaiSttKey"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 270
+                    placeholderText: "sk-..."
+                    text: Merope.secretGet("openai")
+                    onEditingFinished: Merope.secretSet("openai", text)
+                }
+            }
+            SettingRow {
+                icon: "mic"
+                title: "Model on this PC"
+                subtitle: "large-v3-turbo is accurate and fast on a GPU. small suits a CPU. Needs a restart"
                 Chip { anchors.verticalCenter: parent.verticalCenter; text: "Restart"; small: true; tone: "gold"; visible: page.sttChanged }
                 MenuPicker {
                     anchors.verticalCenter: parent.verticalCenter

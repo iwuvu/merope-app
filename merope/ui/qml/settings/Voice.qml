@@ -150,6 +150,13 @@ Page {
                 checked: (Config.revision, Config.get("overlay.captions", true)) === true
                 onToggled: (on) => Config.set("overlay.captions", on)
             }
+            ToggleRow {
+                icon: "mic"
+                title: "Stop when I talk over her"
+                subtitle: "Start talking while Merope speaks and she stops to listen. Off by itself with a Bluetooth headset's mic"
+                checked: (Config.revision, Config.get("voice.barge_in", true)) === true
+                onToggled: (on) => Config.set("voice.barge_in", on)
+            }
             SettingRow {
                 icon: "settings"
                 title: "Voice engine"

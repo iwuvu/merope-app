@@ -237,9 +237,10 @@ class MacBlocker(InputBlockerHandle):
     Needs the Accessibility (and on 10.15+ Input Monitoring) permission; without it the tap can't be created and
     start() leaves input alone."""
 
-    def __init__(self, on_escape=None, max_s: float = 300.0):
+    def __init__(self, on_escape=None, max_s: float = 300.0, watch_only: bool = False):
         self.on_escape = on_escape
         self.max_s = max_s
+        self.watch_only = bool(watch_only)   # app recipes: a listen-only tap that never holds input back
         self.paused = False
         self.escaped = False
         self.blocked_count = 0
@@ -257,14 +258,14 @@ class MacBlocker(InputBlockerHandle):
         return bool(self._t0) and time.monotonic() - self._t0 > self.max_s
 
     def decide_key(self, keycode: int, extra: int, down: bool) -> str:
-        if extra == MEROPE_SIGNATURE or self.paused or self._expired():
+        if extra == MEROPE_SIGNATURE or self.paused or self._expired() or self.watch_only:
             return "pass"
         if keycode == ESC_KEYCODE:
             return "escape" if down else "pass"
         return "pass" if self.leading else "block"
 
     def decide_mouse(self, extra: int) -> str:
-        if extra == MEROPE_SIGNATURE or self.paused or self._expired() or self.leading:
+        if extra == MEROPE_SIGNATURE or self.paused or self._expired() or self.leading or self.watch_only:
             return "pass"
         return "block"
 
@@ -338,8 +339,8 @@ class MacBlocker(InputBlockerHandle):
         mask = 0
         for t in types:
             mask |= Q.CGEventMaskBit(t)
-        self.tap = Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap, Q.kCGEventTapOptionDefault,
-                                      mask, self._callback, None)
+        opt = Q.kCGEventTapOptionListenOnly if self.watch_only else Q.kCGEventTapOptionDefault
+        self.tap = Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap, opt, mask, self._callback, None)
         if not self.tap:
             print("[plat.mac] CGEventTapCreate failed (Accessibility / Input Monitoring not granted?)", flush=True)
             self.ready.set()

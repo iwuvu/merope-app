@@ -10,11 +10,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from merope import guard as G  # noqa: E402
 from merope import macros as M  # noqa: E402
+from merope import permits as P  # noqa: E402
 from merope.macros import files as F  # noqa: E402
 from merope.macros import whatsapp as W  # noqa: E402
 from merope.plat.base import Element, Window  # noqa: E402
 
 WIN = Window(handle=101, title="WhatsApp", app="WhatsApp.Root.exe", pid=7, rect=(0, 0, 2560, 1440))
+POPUP = (2400, 1250, 150, 100)
 
 
 class FakeWhatsApp:
@@ -22,8 +24,16 @@ class FakeWhatsApp:
     name = "win"
 
     def __init__(self, chats=("Da brotherz", "البيت", "the user (You)"), installed=True, draft=None,
-                 elevated=False):
+                 elevated=False, composer="Type a message to group {}", popup=False, named_bubbles=True,
+                 ocr=False, enter_lost=False, popup_at_enter=False):
         self.chats = list(chats)
+        self.composer_name = composer        # "Message {}" is the name learned on the user's PC (data/knowhow)
+        self.popup = popup                   # a "ReminderWindow" over the message box: it eats Enter until clicked
+        self.named_bubbles = named_bubbles   # False: bubbles have no accessible name (only OCR can see them)
+        self.enter_lost = enter_lost         # Enter empties the box but nothing arrives (what failed 4 of 5 times)
+        self.popup_at_enter = popup_at_enter  # the popup shows up just as Enter is pressed and takes it
+        if ocr:
+            self.ocr_lines = self._ocr
         self.installed, self.elevated = installed, elevated
         self.search = ""
         self.open = None
@@ -74,6 +84,9 @@ class FakeWhatsApp:
     # input
     def click(self, x, y, button="left", count=1):
         self.clicks.append((x, y))
+        px, py, pw, ph = POPUP
+        if self.popup and px <= x <= px + pw and py <= y <= py + ph:
+            self.popup = False
         return True
 
     def press_combo(self, combo):
@@ -87,6 +100,12 @@ class FakeWhatsApp:
                 self.dialog = True          # real WhatsApp: "Discard selection?" Discard / Cancel
             elif self.open:
                 self.open = None
+        elif combo == "enter" and self.popup_at_enter and self.composer_text:
+            self.popup_at_enter, self.popup = False, True
+        elif combo == "enter" and self.popup:
+            pass                            # the popup has the keys: nothing is sent
+        elif combo == "enter" and self.enter_lost:
+            self.composer_text = ""
         elif combo == "enter" and self.open:
             if self.preview:
                 self.sent += [(self.open, f) for f in self.preview]
@@ -143,9 +162,9 @@ class FakeWhatsApp:
                 if chat == self.open and not f.startswith("text:"):
                     self._el(out, "Button", f"PDF {f} 7 pages • PDF • 1 MB 07:3{i} Pending", (2094, 900 + i, 298, 60),
                              patterns=["invoke"])
-                elif chat == self.open:
+                elif chat == self.open and self.named_bubbles:
                     self._el(out, "Text", f[5:], (2094, 900 + i, 298, 20))
-            self._el(out, "Edit", f"Type a message to group {self.open}", (1104, 1394, 1291, 21),
+            self._el(out, "Edit", self.composer_name.format(self.open), (1104, 1394, 1291, 21),
                      value=self.composer_text or "\n", patterns=["value"])
             if self.preview:
                 self._el(out, "Edit", "Add a caption", (1453, 1306, 529, 23), value="\n", patterns=["value"])
@@ -154,6 +173,8 @@ class FakeWhatsApp:
                     self._el(out, "Button", f"Open document, {f}, it has 7 pages", (1649, 1365, 57, 64))
                 self._el(out, "Button", f"Send {len(self.preview)} selected", (2490, 1367, 55, 55),
                          patterns=["invoke"], action=("send",))
+            if self.popup:
+                self._el(out, "Window", "ReminderWindow", POPUP)
             if self.dialog:
                 self._el(out, "Window", "Discard selection?", (1151, 643, 258, 154))
                 self._el(out, "Button", "Discard", (1165, 708, 230, 35), patterns=["invoke"], action=("discard",))
@@ -184,6 +205,18 @@ class FakeWhatsApp:
     def open_path(self, path):
         return True
 
+    def _ocr(self, rect):
+        """OCR of the conversation: one line per text message in the open chat."""
+        out = []
+        for i, (chat, f) in enumerate(self.sent):
+            if chat == self.open and f.startswith("text:"):
+                words, x = [], 2094
+                for w in f[5:].split():
+                    words.append((w, (x, 900 + i * 30, 10 * len(w), 18)))
+                    x += 10 * len(w) + 6
+                out.append({"text": f[5:], "rect": (2094, 900 + i * 30, x - 2094, 18), "words": words})
+        return out
+
 
 class FakeApp:
     def __init__(self, verdicts=("allow",), mode="auto"):
@@ -211,9 +244,14 @@ class Base(unittest.TestCase):
         self._roots = F.search_roots
         F.search_roots = lambda home=None: self._roots(d)
         W.set_trusted(W.DEFAULT_TRUSTED)
+        P.use_folder(d / "permits")                 # one-use permits never touch data/
+        self._nudge = W._nudge_path
+        W._nudge_path = lambda: d / "wa_link_nudge.json"
 
     def tearDown(self):
         F.search_roots = self._roots
+        P.use_folder(None)
+        W._nudge_path = self._nudge
 
     def run_macro(self, p, app, action, args, text=""):
         return M.run(app, {"app": "whatsapp", "action": action, "args": args}, {"text": text}, p=p,
@@ -410,6 +448,162 @@ class Tool(Base):
     def test_hint_keys_live_in_the_recipe(self):
         self.assertEqual(M.hint_keys("click the WhatsApp search bar"), ["ctrl+f", "ctrl+alt+/"])
         self.assertEqual(M.hint_keys("click the search bar"), [])
+
+
+class ScreenTextHardened(Base):
+    """The screen route for text, with what was learned on the user's PC (data/knowhow/whatsapp.jsonl): the box is
+    the Edit named 'Message <chat>', Enter (never the Send button), a ReminderWindow popup, proof by the newest
+    bubble or OCR, and one approval used once for exactly the text."""
+
+    def test_message_box_named_message_chat(self):
+        p, app = FakeWhatsApp(chats=("Sam Jones",), composer="Message {}"), FakeApp(["allow"])
+        r = self.run_macro(p, app, "send_text", {"chat": "Sam Jones", "text": "on my way"}, text="tell Sam")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(p.sent, [("Sam Jones", "text:on my way")])
+        self.assertNotIn("Send", " ".join(p.invoked))           # Enter, never a Send button
+        ev = "\n".join(r["evidence"])
+        self.assertIn("chat header checked before typing", ev)
+        self.assertIn("approval used once", ev)
+
+    def test_popup_is_dismissed_before_typing(self):
+        p, app = FakeWhatsApp(chats=("Sam Jones",), popup=True), FakeApp(["allow"])
+        r = self.run_macro(p, app, "send_text", {"chat": "Sam Jones", "text": "on my way"}, text="tell Sam")
+        self.assertTrue(r["ok"], r)
+        self.assertFalse(p.popup)
+        self.assertIn("ReminderWindow", "\n".join(r["evidence"]))
+        self.assertEqual(p.sent, [("Sam Jones", "text:on my way")])
+
+    def test_popup_that_eats_enter_gets_one_more_enter_and_sends_once(self):
+        p, app = FakeWhatsApp(chats=("Sam Jones",), popup_at_enter=True), FakeApp(["allow"])
+        r = self.run_macro(p, app, "send_text", {"chat": "Sam Jones", "text": "on my way"}, text="tell Sam")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(p.sent, [("Sam Jones", "text:on my way")])
+        self.assertEqual(p.keys.count("enter"), 2)
+
+    def test_ocr_proves_it_when_bubbles_have_no_names(self):
+        p = FakeWhatsApp(chats=("Sam Jones",), named_bubbles=False, ocr=True)
+        r = self.run_macro(p, FakeApp(["allow"]), "send_text", {"chat": "Sam Jones", "text": "update it bro"},
+                           text="tell Sam")
+        self.assertTrue(r["ok"], r)
+        self.assertIn("(OCR)", "\n".join(r["evidence"]))
+
+    def test_no_proof_is_an_honest_failure(self):
+        p = FakeWhatsApp(chats=("Sam Jones",), enter_lost=True, ocr=True)
+        r = self.run_macro(p, FakeApp(["allow"]), "send_text", {"chat": "Sam Jones", "text": "on my way"},
+                           text="tell Sam")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["ending"], "CouldNotSee")
+        self.assertTrue(r.get("pressed_send"))                   # never pressed again by itself
+        self.assertIn("couldn't see the new message", r["detail"])
+        self.assertEqual(p.keys.count("enter"), 1)
+
+    def test_changed_text_asks_again(self):
+        p = FakeWhatsApp(chats=("Sam Jones",))
+        app = FakeApp(["allow", "deny"])
+        first = app.consent
+
+        def consent(title, detail, **kw):         # the user edits the box while the card is up
+            v = first(title, detail, **kw)
+            if len(app.asked) == 1:
+                p.composer_text = "on my way, 5 min"
+            return v
+        app.consent = consent
+        r = self.run_macro(p, app, "send_text", {"chat": "Sam Jones", "text": "on my way"}, text="tell Sam")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["ending"], "SafetyStop")
+        self.assertEqual(len(app.asked), 2)
+        self.assertIn("changed", app.asked[1])
+        self.assertEqual(p.sent, [])
+
+    def test_request_approval_is_spent_once(self):
+        p, app = FakeWhatsApp(chats=("Sam Jones",)), FakeApp(["deny"])
+        said = "send on my way to Sam Jones on whatsapp"
+        r = self.run_macro(p, app, "send_text", {"chat": "Sam Jones", "text": "on my way"}, text=said)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(app.asked, [])                         # the request named chat and text
+        r = self.run_macro(p, app, "send_text", {"chat": "Sam Jones", "text": "on my way"}, text=said)
+        self.assertFalse(r["ok"])                                # the same message again: asked, and said no
+        self.assertEqual(len(app.asked), 1)
+        self.assertIn("already went", app.asked[0])
+        self.assertEqual(p.sent, [("Sam Jones", "text:on my way")])
+
+    def test_tree_proof_helpers(self):
+        from merope.plat.base import Element
+        box = Element(id="b", name="Message Sam", role="Edit", rect=(1100, 1390, 1290, 21), value="\n")
+        head = Element(id="h", name="Contact info Sam", role="Button", rect=(900, 36, 1400, 58))
+        old = Element(id="o", name="hi 08:10 Read", role="Text", rect=(2090, 800, 200, 20))
+        mine = Element(id="m", name="on my way 08:17 Delivered", role="Text", rect=(2090, 900, 200, 20))
+        theirs = Element(id="t", name="on my way", role="Text", rect=(1000, 950, 150, 20))
+        self.assertIs(W.last_bubble([box, head, old, mine], box), mine)
+        self.assertTrue(W.outgoing(mine, box))
+        self.assertFalse(W.outgoing(theirs, box))
+        self.assertFalse(W.sent_by_tree([box, head, old, mine], "on my way", 1, (mine.name, mine.rect))[0])
+        self.assertTrue(W.sent_by_tree([box, head, old, mine], "on my way", 0)[0])
+        self.assertTrue(W.sent_by_tree([box, head, old, mine], "on my way", 1, ("x", (0, 0, 0, 0)))[0])
+        full = Element(id="b", name="Message Sam", role="Edit", rect=box.rect, value="on my way")
+        self.assertFalse(W.sent_by_tree([full, head, mine], "on my way", 0)[0])
+        self.assertTrue(W.same_text(" on  my\nway ", "on my way"))
+        self.assertEqual(W.open_title([box, head]), "Sam")
+        lines = [{"text": "on my way", "rect": (0, 0, 90, 18),
+                  "words": [("on", (0, 0, 20, 18)), ("my", (26, 0, 20, 18)), ("way", (52, 0, 30, 18))]}]
+        self.assertEqual(W.ocr_hits("on my way", lines), 1)
+        self.assertEqual(W.ocr_hits("see you", lines), 0)
+
+
+class FakeAsks:
+    def __init__(self, answers):
+        self.answers, self.questions = list(answers), []
+
+    def ask(self, question, options=(), cancelled=None, speak=True):
+        self.questions.append((question, list(options)))
+        return self.answers.pop(0) if self.answers else None
+
+
+class LinkNudge(Base):
+    def app(self, answers, bridge_state="off"):
+        app = FakeApp(["allow", "allow"])
+        app.asks = FakeAsks(answers)
+        app.opened, app.ran = [], []
+        app.open_page = lambda pid, **kw: app.opened.append(pid)
+        app.ui = lambda fn, *a: app.ran.append(fn)
+
+        class B:
+            def status(self):
+                return bridge_state
+
+            def has_session(self):
+                return False
+        app.wa_bridge = B()
+        return app
+
+    def test_screen_send_offers_link_once_a_day(self):
+        p, app = FakeWhatsApp(chats=("Sam Jones",)), self.app([W.LINK_YES])
+        r = self.run_macro(p, app, "send_text", {"chat": "Sam Jones", "text": "on my way"}, text="tell Sam")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(app.asks.questions[-1][0], W.LINK_ASK)
+        self.assertEqual(app.opened, ["settings/integrations"])
+        self.assertEqual(len(app.ran), 1)                        # Link WhatsApp started on the GUI thread
+        self.assertIn("Linked devices", "\n".join(r["evidence"]))
+        n = len(app.asks.questions)
+        r = self.run_macro(p, app, "send_text", {"chat": "Sam Jones", "text": "see you"}, text="tell Sam")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(app.asks.questions), n)             # not again today
+        self.assertTrue(W.nudge_due(now=__import__("time").time() + W.NUDGE_EVERY + 1))
+
+    def test_failed_screen_send_says_so_and_not_now_opens_nothing(self):
+        p, app = FakeWhatsApp(chats=("Sam Jones",), enter_lost=True), self.app([W.LINK_NO])
+        r = self.run_macro(p, app, "send_text", {"chat": "Sam Jones", "text": "on my way"}, text="tell Sam")
+        self.assertFalse(r["ok"])
+        self.assertTrue(app.asks.questions[-1][0].startswith("That didn't go through on screen."))
+        self.assertEqual(app.opened, [])
+        self.assertFalse(W.nudge_due())
+
+    def test_no_offer_when_linked_or_dry_run(self):
+        app = self.app([W.LINK_YES], bridge_state="linked")
+        self.assertEqual(W.offer_link(M.Ctx(app), False), "")
+        app2 = self.app([W.LINK_YES])
+        self.assertEqual(W.offer_link(M.Ctx(app2, dry_run=True), True), "")
+        self.assertEqual(app2.asks.questions, [])
 
 
 if __name__ == "__main__":

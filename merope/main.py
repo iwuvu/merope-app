@@ -33,7 +33,8 @@ from .tools import MAX_ROUNDS, ToolRegistry  # noqa: E402
 
 PLUGINS = ["memory", "page_reader", "system_tools", "dictation", "drive", "browser_cdp", "jobs", "proactive",
            "companions", "highlighter", "extras", "heyclicky_watch", "skills", "soul", "wake",
-           "updater", "telegram", "connectors", "notetaker", "askuser", "capabilities", "knowhow", "progress"]
+            "updater", "telegram", "connectors", "notetaker", "askuser", "capabilities", "knowhow", "progress", "teach",
+            "bargein"]
 
 
 # marks snapped to the UI control under them (HeyClicky: only `target`/`hover`; ring/box/highlight are drawn as given)
@@ -114,6 +115,8 @@ class App(UiHost):
             from .audio import Recorder
             from .stt import Transcriber
             stt = Transcriber(s["model"], s["device"], s["language"])
+            from . import stt_cloud
+            stt = stt_cloud.wrap(stt, self)   # a cloud engine first when a key is set (config stt.engine)
             rec = Recorder(on_level=self.fx.level)
         except Exception as e:  # noqa: BLE001 - no model, no mic library: the rest of Merope still works
             traceback.print_exc()
@@ -704,6 +707,11 @@ class App(UiHost):
         try:
             import numpy as np
             a = np.asarray(audio if audio is not None else [], dtype=np.float32)
+            if a.size >= 16000 * 0.5 and float(np.max(np.abs(a))) == 0.0:
+                # exact zeros: the stream is open on a device list from before the earbuds/mic connected
+                from . import audio as A
+                if A.refresh_devices():
+                    return
             if a.size < 16000 * 2 or float(np.max(np.abs(a))) >= self.SILENT_PEAK:
                 return
             if time.time() - getattr(self, "_silent_told", 0.0) < 120:
@@ -1205,6 +1213,16 @@ def main():
     try:
         from .accounts import extend_path
         extend_path()
+    except Exception:  # noqa: BLE001
+        pass
+    try:   # a hard crash (access violation in a native library) leaves every thread's Python stack here
+        import faulthandler
+        from .config import ROOT
+        (ROOT / "data").mkdir(exist_ok=True)
+        main._crash_log = open(ROOT / "data" / "crash.log", "a", encoding="utf-8")   # kept open for the process
+        main._crash_log.write(f"\n=== start {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
+        main._crash_log.flush()
+        faulthandler.enable(file=main._crash_log, all_threads=True)
     except Exception:  # noqa: BLE001
         pass
     try:   # who started this process (a relaunch nobody asked for shows up here, in data/merope.log)

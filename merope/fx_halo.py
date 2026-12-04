@@ -28,7 +28,8 @@ def pill_text(label: str = "", step: int = 0) -> str:
         parts.append(f"Step {int(step)}")
     elif step and step > 0 and label and "leading" not in label:
         parts.append(f"Step {int(step)}")
-    parts.append("Esc to stop")
+    if "esc" not in str(label or "").lower():      # "Watching and learning — say done or press Esc"
+        parts.append("Esc to stop")
     return " · ".join(parts)
 
 

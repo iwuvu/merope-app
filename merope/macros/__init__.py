@@ -17,6 +17,12 @@ Consent works like the drive: the registry guard judges the call; sends ask agai
 verified details (macro_consent), unless the user's own request named the target and the thing to send ("their
 request is the approval"), the target is a trusted chat, or the permission mode is full. A "no" is remembered for
 the rest of the turn (declined / note_declined, shared with the drive).
+
+Take over and teach (merope/takeover.py Lead, the drive's code): while a real recipe runs, a watch-only input hook
+sees the user's own mouse and keys (it never holds them back). When they take over, the recipe pauses at its next
+ctx.wait() (halo: "You're leading — I'm watching"), the demo is saved after ~4 s of quiet as
+data/demos/<app>-<action>-<ts>.json, and the recipe looks again and carries on. Questions offer "I'll show you"
+(ctx.show_me()). A recipe that still ends unfinished tells the model to ask the user, never to give up.
 """
 from __future__ import annotations
 
@@ -88,6 +94,10 @@ class Ctx:
         self.steps: list[str] = []
         self.talk = None          # takeover.CursorTalk while the recipe runs with the overlay (run())
         self.halo_rect = None
+        self.fx = None
+        self.lead = None          # takeover.Lead (watch only) while a real recipe runs: the user can take over
+        self.led = 0              # lessons so far (the user took over, or showed a step after "I'll show you")
+        self.taught: list[str] = []
 
     @property
     def p(self):
@@ -105,10 +115,16 @@ class Ctx:
         return combo.replace("ctrl+", "cmd+") if self.mac else combo
 
     def wait(self, s: float) -> bool:
+        """Sleep s seconds in small steps. False once the turn is cancelled. When the user takes the mouse or the
+        keys (take over and teach), it waits while they lead and records what they show, then goes on."""
         end = time.monotonic() + s
         while True:
             if self.cancelled():
                 return False
+            if self.lead is not None and self.lead.leading:
+                if not self.follow_user():
+                    return False
+                return True               # the screen changed under her: the recipe looks again
             left = end - time.monotonic()
             if left <= 0:
                 return True
@@ -133,6 +149,63 @@ class Ctx:
             from .. import takeover as T
             self.talk.say(line)
             T.halo(self.talk.fx, True, self.halo_rect, "", len(self.steps))
+
+    # ---- take over and teach (merope/takeover.py Lead, the same code the drive uses)
+    def _lead_halo(self, on: bool):
+        from .. import takeover as T
+        if self.fx is not None:
+            T.halo(self.fx, True, self.halo_rect, T.LEAD_LABEL if on else "", len(self.steps))
+        if on and self.talk is not None:
+            self.talk.say("Go ahead, I'm watching")
+
+    def _learned(self, line: str):
+        self.led += 1
+        if line:
+            self.taught.append(line)
+            self.step(line)
+        else:
+            self.step("you led; I go on from the screen as it is now")
+
+    def follow_user(self) -> bool:
+        """The user took over: pause while they lead, save the demo after ~4 s of quiet, then go on.
+        False when the task was cancelled meanwhile."""
+        lead = self.lead
+        if lead is None or not lead.leading:
+            return not self.cancelled()
+        print("[do_app] the user took over; watching", flush=True)
+        self._lead_halo(True)
+        ok = lead.follow(self.cancelled)
+        line = lead.finish()
+        self._lead_halo(False)
+        self._learned(line)
+        return ok and not self.cancelled()
+
+    def show_me(self) -> bool:
+        """The user picked "I'll show you": wait in watch mode until they did it and went quiet. True when they
+        showed something (or, with no input hook, said they are done)."""
+        lead = self.lead
+        if lead is None:          # no hook (no permission, tests): they say when they're done
+            app = self.app
+            if app is None or getattr(app, "asks", None) is None:
+                return False
+            from .. import askuser
+            ans = askuser.ask(app, "Go ahead, I'm watching. Tell me when you're done.", ["Done"], self.cancelled)
+            if ans is None:
+                return False
+            self._learned("")
+            return True
+        lead.forget()             # the click on the question card isn't part of the lesson
+        self._lead_halo(True)
+        shown = lead.wait_for_user(self.cancelled)
+        self._lead_halo(False)
+        if shown:
+            self._learned(lead.lessons[-1] if lead.lessons else "")
+        return shown
+
+    def forget_lead(self):
+        """After a question or consent card: the clicks on Merope's own card weren't a lesson."""
+        if self.lead is not None:
+            self.lead.forget()
 
     def guard(self):
         reg = getattr(self.app, "tools", None)
@@ -162,6 +235,7 @@ def macro_consent(ctx: Ctx, category: str, title: str, detail: str, allow_label:
         verdict = ctx.app.consent(title, detail, allow_label=allow_label, can_always=False)
     except TypeError:
         verdict = ctx.app.consent(title, detail)
+    ctx.forget_lead()           # the click on the card isn't the user taking over
     if verdict in ("allow", "always"):
         return True, "you said yes"
     note_declined(ctx.app, category)
@@ -230,8 +304,20 @@ def run(app_obj, args: dict, ctx_extra: dict | None = None, p=None, sleep=None) 
         except Exception:  # noqa: BLE001
             pass
         T.halo(fx, True, ctx.halo_rect, "", 0)
+    ctx.fx = fx
+    own_lead = False
+    lead = extra.get("lead")             # tests: a takeover.Lead on fakes
+    if lead is None and p is None and fx is not None and \
+            ctx.cfg("macros", "learn_from_takeover", default=True) is not False:
+        lead = _watch_user(ctx, f"{name}-{action}")      # a real app: watch (never block) the user's input
+        own_lead = lead is not None
+    if lead is not None:
+        lead.goal = lead.goal or f"{name}-{action}"
+        ctx.lead = lead
     try:
         r = fn(ctx, inner)
+        if ctx.lead is not None and ctx.lead.leading:   # they took over at the very end: keep the lesson
+            ctx.follow_user()
     except Exception as e:  # noqa: BLE001 - a broken recipe reports, it never crashes the turn
         traceback.print_exc()
         r = failed(f"{name}.{action} broke: {type(e).__name__}: {e}")
@@ -240,11 +326,26 @@ def run(app_obj, args: dict, ctx_extra: dict | None = None, p=None, sleep=None) 
         if fx is not None:
             from .. import takeover as T
             T.halo(fx, False)
+        if own_lead:
+            lead.close()
     if ctx.cancelled() and r.get("ending") not in ("Finished",):
         r = dict(r, ok=False, ending="UserTookOver", detail="stopped by the user. " + r.get("detail", ""))
+    if ctx.taught:
+        r["taught"] = list(ctx.taught)
+        r["evidence"] = list(r.get("evidence") or []) + [f"the user took over: {t}" for t in ctx.taught]
     r["seconds"] = round(time.monotonic() - t0, 2)
     r["steps"] = ctx.steps[-12:]
     return r
+
+
+def _watch_user(ctx, goal):
+    """takeover.Lead in watch-only mode for a real recipe run, or None (no hook / no permission)."""
+    try:
+        from .. import takeover as T
+        return T.Lead.watching(ctx.p, goal)
+    except Exception as e:  # noqa: BLE001 - no watch: the recipe still runs
+        print(f"[do_app] can't watch for take-over: {e}", flush=True)
+        return None
 
 
 def format_result(name: str, action: str, r: dict) -> str:
@@ -259,9 +360,24 @@ def format_result(name: str, action: str, r: dict) -> str:
         lines.append("evidence:\n" + "\n".join(f"- {e}" for e in r["evidence"]))
     if r.get("route"):
         lines.append("next: " + r["route"])
-    if not r.get("ok") and r.get("ending") != "NeedsYou":
-        lines.append("Tell the user it isn't done; don't claim it worked.")
+    if r.get("taught"):
+        lines.append("the user took over and showed: " + " | ".join(r["taught"][-3:]))
+    if not r.get("ok"):
+        if _unfinished(r):
+            lines.append("NOT FINISHED YET, and the task is not off: never tell the user you gave up. Call ask_user "
+                         "now with one short question and 2-4 options, one of them \"I'll show you\" (they take the "
+                         "mouse and you watch), then carry on with their answer (retry do_app, or drive).")
+        else:
+            lines.append("Tell the user it isn't done; don't claim it worked.")
     return "\n".join(lines)
+
+
+def _unfinished(r: dict) -> bool:
+    """Not done, but not a real end either. Real ends: the user said no or it isn't safe (SafetyStop), the user
+    stopped it (UserTookOver), or the app isn't there (a route to another way)."""
+    if r.get("ok") or r.get("route"):
+        return False
+    return r.get("ending") not in ("SafetyStop", "UserTookOver")
 
 
 def do_app(args, ctx):

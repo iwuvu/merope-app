@@ -80,6 +80,7 @@ class Verdict:
     intent: list = field(default_factory=list)   # (verbs, targets) the user's words must name to clear it
     backups: list = field(default_factory=list)  # existing files to copy before running
     created: list = field(default_factory=list)  # files this action creates (deletable later without asking)
+    person: bool = False               # only a person on a card can allow it (safety floor: unreadable command)
 
     def worse(self, other: "Verdict") -> "Verdict":
         """Merge two verdicts for one action: the more severe wins; among asks a specific rule beats "unclear"."""
@@ -89,6 +90,7 @@ class Verdict:
             (b == a == 1 and self.ambiguous and not other.ambiguous)
         keep, drop = (other, self) if take_other else (self, other)
         keep.backups = self.backups + other.backups
+        keep.person = keep.decision == "ask" and (self.person or other.person)
         keep.created = self.created + other.created
         if b == a == 1:
             keep.can_always = self.can_always and other.can_always
@@ -466,6 +468,18 @@ def _segments(cmd: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
+UNREADABLE = ("I can't read this command to the end (a hidden, generated or unfinished part), so only you can "
+              "allow it.")
+
+
+def floor(command: str, shell: str = "powershell"):
+    """The safety floor (merope/safety_floor.py, from Suparagent): a FloorReading with .verdict (a never-rule:
+    whole-drive or system-folder deletes, format, diskpart, reg delete HKLM, force push ...) and .readable / .clear.
+    shell: "powershell" (Merope's shell_exec, a job's PowerShell tool) or "bash" (a job's Bash tool)."""
+    from . import safety_floor
+    return safety_floor.floor_reading(command, shell)
+
+
 def analyze_command(cmd: str, cwd=None, created=()) -> Verdict:
     """Fast rules for one PowerShell command line (may hold several statements)."""
     cwd = Path(cwd) if cwd else workspace_dir()
@@ -475,7 +489,12 @@ def analyze_command(cmd: str, cwd=None, created=()) -> Verdict:
     for rx, why in REFUSE_RULES:
         if rx.search(text):
             return refuse("system", why, summary)
+    fl = floor(text, "powershell")
+    if fl.verdict:
+        return refuse("system", f"Never allowed: {fl.verdict.label}.", summary)
     v = allow("read", "only reads or looks things up", summary)
+    if not fl.readable:
+        v = v.worse(ask("commands", UNREADABLE, summary, can_always=False, person=True))
     for cat, rx, why, verbs, always in ASK_RULES:
         if rx.search(text):
             targets = tuple(w for w in re.findall(r"[A-Za-z][\w.-]{2,}", text)[:12])
@@ -883,6 +902,8 @@ class Guard:
             verdict = allow("commands", "", f"Used {name}")
         if verdict.decision == "refuse":
             return Decision("refuse", verdict)
+        if verdict.decision == "ask" and verdict.person:
+            return Decision("ask", verdict, "safety floor")   # no mode, rule, Always or model check clears it
         if mode == "ask":
             if tool.risk == "ask" and not always:
                 return Decision("ask", verdict, "ask mode")

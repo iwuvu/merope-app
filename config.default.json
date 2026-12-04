@@ -13,6 +13,7 @@
     }
   },
   "stt": {
+    "engine": "auto",
     "model": "large-v3-turbo",
     "device": "auto",
     "language": null
@@ -103,5 +104,10 @@
   },
   "whatsapp": {
     "bridge": "auto"
+  },
+  "voice": {
+    "barge_in": true,
+    "barge_in_ms": 250,
+    "barge_in_level": 3.0
   }
 }

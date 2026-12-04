@@ -16,7 +16,7 @@ from merope import askuser, names  # noqa: E402
 
 class Names(unittest.TestCase):
     def test_across_scripts(self):
-        for latin in ("Alwarith", "Al Warith", "alwareth", "Al-Warith"):
+        for latin in ("Alwarith", "Al Warith", "alwareth", "Al-Warith", "Lwarth"):   # STT drops the A
             self.assertGreaterEqual(names.same(latin, "الوارث"), 1, latin)
         self.assertGreaterEqual(names.same("Yousef", "يوسف"), 1)
         self.assertGreaterEqual(names.same("Khalid", "خالد"), 1)

@@ -386,6 +386,31 @@ def shared() -> InputHub | None:
     return _shared
 
 
+def refresh_devices() -> bool:
+    """Reload the sound device list and reopen the shared mic. PortAudio keeps the device list it saw at start, so
+    earbuds connected (or a default mic changed) after Merope started record pure silence until this runs.
+    Called after a silent recording; the next push-to-talk opens the current default device."""
+    sd = _sd()
+    hub = _shared
+    was = bool(hub is not None and hub.running)
+    try:
+        if hub is not None:
+            hub.stop()
+        sd._terminate()
+        sd._initialize()
+        print(f"[mic] reloaded sound devices; default input: {default_input_name(sd)!r}", flush=True)
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"[mic] reload failed: {e}", flush=True)
+        return False
+    finally:
+        if was:
+            try:
+                hub.start()
+            except Exception as e:  # noqa: BLE001
+                print(f"[mic] couldn't reopen the listener: {e}", flush=True)
+
+
 class Recorder:
     def __init__(self, on_level=None, device: str | None = None):
         self.on_level = on_level  # called with the RMS level (~20x a second) while recording

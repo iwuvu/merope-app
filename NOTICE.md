@@ -1,13 +1,21 @@
 # Third-party notices
 
-Merope adapts ideas and small pieces of code from these open-source projects (MIT License):
+Merope adapts ideas and small pieces of code from these open-source projects (MIT License unless noted):
 
 - **Poinky** by tomyud1 (github.com/tomyud1/poinky), MIT. `merope/marksnap.py` ports its MarkSnapper
   (find-the-text matching and mark fitting), and the clean pen (`fx.ring_pts` / `fx.oval_pts`) follows its overlay style.
 - **Clicky** by farzaa (github.com/farzaa/clicky), MIT; **OpenClicky** by jasonkneen (github.com/jasonkneen/openclicky),
   MIT; **clicky-windows** by Bitshank-2338, MIT. Studied for pointing, drawing and timing behaviour.
+- **Suparagent** (formerly Open Duet), Apache-2.0. Portions from Suparagent, Apache-2.0: `merope/safety_floor.py`
+  (modified from `backend/app/services/safety_floor.py`) and `merope/live_approval.py` (modified from
+  `local_claude_runner.py`, `local_claude_stream.py`, `local_approval_broker.py`). Licence text:
+  `merope/third_party/suparagent/LICENSE`; Suparagent's own notices (MIT portions it adapted):
+  `merope/third_party/suparagent/NOTICES.md`.
 
-MIT License text (applies to the portions above):
+Also from Suparagent (Apache-2.0): `merope/permits.py` is modified from `backend/app/computers/grants.py`
+(one-use permits over a canonical key of the tool and its exact arguments).
+
+MIT License text (applies to the MIT portions above):
 
     Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
     documentation files (the "Software"), to deal in the Software without restriction, including without limitation

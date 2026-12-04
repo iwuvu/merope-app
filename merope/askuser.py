@@ -129,10 +129,43 @@ def _tool(args, ctx):
     q = str((args or {}).get("question") or "").strip()
     if not q or app is None:
         return "ask_user needs a question."
-    ans = ask(app, q, (args or {}).get("options") or (), (ctx or {}).get("cancelled"))
+    cancelled = (ctx or {}).get("cancelled")
+    ans = ask(app, q, (args or {}).get("options") or (), cancelled)
     if ans is None:
         return "The user cancelled (no answer). Stop and wait for them."
+    from .takeover import SHOW_ME
+    if " ".join(ans.lower().replace("’", "'").split()) in (SHOW_ME.lower(), "show me", "let me show you"):
+        return watch_user(app, cancelled)
     return f"The user answered: {ans}"
+
+
+def watch_user(app, cancelled=None, goal: str = "ask-user-show-me") -> str:
+    """The user answered "I'll show you": watch (never block) their mouse and keys until they're quiet ~4 s, save
+    the demo (data/demos) and tell the model what they did."""
+    from . import takeover as T
+    fx = getattr(app, "fx", None)
+    lead = None
+    try:
+        try:
+            from . import plat
+            p = plat.get()
+        except Exception:  # noqa: BLE001
+            p = None
+        lead = T.Lead.watching(p, goal)
+        T.halo(fx, True, None, T.LEAD_LABEL)
+        shown = lead.wait_for_user(cancelled)
+    except Exception:  # noqa: BLE001 - no hook: they tell us when they're done
+        traceback.print_exc()
+        shown = ask(app, "Go ahead, I'm watching. Tell me when you're done.", ["Done"], cancelled) is not None
+    finally:
+        T.halo(fx, False)
+        if lead is not None:
+            lead.close()
+    if not shown:
+        return "The user picked \"I'll show you\" but did nothing yet. Ask again (ask_user) before going on."
+    line = lead.lessons[-1] if lead is not None and lead.lessons else "the user did the step themselves"
+    return (f"The user showed you the way ({line}). Look at the screen as it is now and carry on from there; "
+            "don't redo what they did.")
 
 
 def setup(app):
@@ -140,5 +173,6 @@ def setup(app):
     app.tools.register(Tool(
         "ask_user", "ask the user a question and WAIT for the answer (they click, type or speak it). Use it instead "
         "of giving up or cancelling when a name, choice or step is unclear (e.g. 'Do you mean الوارث?'); "
-        "options: 2-6 short choices when you have candidates",
+        "options: 2-6 short choices when you have candidates; when a task is stuck, add \"I'll show you\" (picked: "
+        "Merope watches the user do the step, then you carry on from the new screen)",
         '{"question": str, "options"?: [str]}', "safe", _tool))

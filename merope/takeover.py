@@ -224,6 +224,102 @@ class TakeoverWatch:
         return evs
 
 
+# ------------------------------------------------------------------------------------------- one lead, shared
+SHOW_ME = "I'll show you"   # the extra option on every question a task asks: "go ahead, take the mouse"
+SHOW_WAIT_S = 180.0         # after "I'll show you": how long to wait for the first real input before asking again
+
+
+class Lead:
+    """Take over and teach, shared by the drive (merope/drive.py) and the app recipes (merope/macros run()).
+
+    It ties a TakeoverWatch to an input hook (inputblock.InputBlocker / plat.mac.MacBlocker): the hook's on_user is
+    the watch's feed. The drive's hook blocks the user's input until they lead; a recipe's hook only watches
+    (watch_only: nothing is ever held back). follow() waits while the user leads, finish() ends the lesson and
+    saves it as data/demos/<goal>-<ts>.json."""
+
+    def __init__(self, watch, blocker=None, goal: str = "", demo_dir=None, sleep=None):
+        self.watch, self.blocker = watch, blocker
+        self.goal, self.demo_dir = goal, demo_dir
+        self.sleep = sleep or time.sleep
+        self.lessons: list[str] = []      # the summary line of each lesson ("you showed me: ...")
+        self.demos: list = []             # their demo files
+        self.count = 0                    # lessons finished (with or without steps)
+        if blocker is not None:
+            blocker.on_user = watch.feed
+
+    @classmethod
+    def watching(cls, p=None, goal: str = "", max_s: float = 900.0, demo_dir=None, on_escape=None):
+        """A watch-only lead for a recipe: the OS hook passes every event and only reports the user's real input."""
+        from .inputblock import InputBlocker
+        blocker = InputBlocker(on_escape=on_escape, max_s=max_s, watch_only=True)
+        watch = TakeoverWatch(locate=lambda x, y: element_at(x, y, p), focused=lambda: focused_element(p))
+        lead = cls(watch, blocker, goal, demo_dir)
+        blocker.start()
+        watch.start_worker()
+        return lead
+
+    @property
+    def leading(self) -> bool:
+        return bool(self.watch is not None and self.watch.leading)
+
+    def follow(self, cancelled=None, poll: float = 0.1) -> bool:
+        """Wait while the user leads, until they are quiet for idle_s. False when the task was cancelled meanwhile."""
+        cancelled = cancelled or (lambda: False)
+        while self.leading and not self.watch.idle() and not cancelled():
+            self.sleep(poll)
+        return not cancelled()
+
+    def wait_for_user(self, cancelled=None, start_s: float = SHOW_WAIT_S, poll: float = 0.1) -> bool:
+        """After "I'll show you": wait for the user to start (up to start_s), then while they lead.
+        True when they showed something (a lesson was recorded)."""
+        cancelled = cancelled or (lambda: False)
+        clock = self.watch.clock
+        t0 = clock()
+        while not self.leading and not cancelled() and clock() - t0 < start_s:
+            self.sleep(poll)
+        if not self.leading:
+            return False
+        self.follow(cancelled, poll)
+        return bool(self.finish())
+
+    def forget(self):
+        """Drop input that wasn't a lesson (a click on Merope's own question or consent card)."""
+        if self.watch is not None and (self.watch.leading or self.watch.events):
+            self.watch.finish()
+        if self.blocker is not None:
+            self.blocker.leading = False
+
+    def finish(self) -> str:
+        """End the lesson: save the demo and return its summary line ("" when nothing was done)."""
+        evs = self.watch.finish() if self.watch is not None else []
+        if self.blocker is not None:
+            self.blocker.leading = False
+        self.count += 1
+        if not evs:
+            return ""
+        try:
+            path = save_demo(self.goal, evs, self.demo_dir)
+            if path:
+                self.demos.append(path)
+                print(f"[takeover] the user's demo: {path}", flush=True)
+        except Exception:  # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+        line = summary(evs) or "you showed me something"
+        self.lessons.append(line)
+        return line
+
+    def close(self):
+        if self.watch is not None:
+            self.watch.stop()
+        if self.blocker is not None:
+            self.blocker.on_user = None
+            try:
+                self.blocker.stop()
+            except Exception:  # noqa: BLE001
+                pass
+
+
 # ------------------------------------------------------------------------------------------- summary + demo file
 def actions_of(events: list[dict]) -> list:
     from .rea.prune import to_actions, PruneStats
@@ -262,8 +358,9 @@ def slug(goal: str) -> str:
     return s[:40].strip("-_") or "demo"
 
 
-def save_demo(goal: str, events: list[dict], folder=None, now=None) -> Path | None:
-    """data/demos/<goal-slug>-<ts>.json: the raw events (rea trace format), the actions and the summary line."""
+def save_demo(goal: str, events: list[dict], folder=None, now=None, source: str = "takeover") -> Path | None:
+    """data/demos/<goal-slug>-<ts>.json: the raw events (rea trace format), the actions and the summary line.
+    source: "takeover" (the user took over a task) or "watch" ("watch me", merope/teach.py)."""
     if not events:
         return None
     if folder is None:
@@ -281,7 +378,7 @@ def save_demo(goal: str, events: list[dict], folder=None, now=None) -> Path | No
         acts = [a.to_dict() for a in actions_of(events)]
     except Exception:  # noqa: BLE001
         acts = []
-    data = {"version": 1, "source": "takeover", "goal": str(goal or ""), "platform": sys.platform,
+    data = {"version": 1, "source": str(source or "takeover"), "goal": str(goal or ""), "platform": sys.platform,
             "created": time.strftime("%Y-%m-%dT%H:%M:%S", t), "summary": summary(events), "actions": acts,
             "events": events}
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")

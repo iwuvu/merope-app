@@ -25,7 +25,8 @@ _LAT1 = {"b": "b", "p": "b", "t": "t", "j": "j", "g": "j", "h": "h", "d": "d", "
 _TO_AR = {"b": "ب", "t": "ت", "θ": "ث", "j": "ج", "h": "ح", "χ": "خ", "d": "د", "r": "ر", "z": "ز", "s": "س",
           "ʃ": "ش", "ɣ": "غ", "f": "ف", "k": "ك", "l": "ل", "m": "م", "n": "ن", "w": "و", "y": "ي"}
 _ARTICLE_AR = re.compile(r"^(ال|أل)")
-_ARTICLE_LAT = re.compile(r"^(al|el)[\s'-]?(?=\w{3,})")
+# "al-"/"el-", and a bare "l" before a consonant: speech-to-text often drops the a ("Lwarth" = Al-Warith)
+_ARTICLE_LAT = re.compile(r"^(al|el|l(?=[^aeiouy\s'-]))[\s'-]?(?=\w{3,})")
 _ARABIC = re.compile(r"[؀-ۿ]")
 
 

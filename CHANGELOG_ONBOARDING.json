@@ -2,6 +2,81 @@
   "schema_version": 1,
   "releases": [
     {
+      "version": "1.6.0",
+      "date": "2026-12-04",
+      "summary": "Say 'watch me' and show Merope a task once; sisters ask before risky steps (also on Telegram), results come back as short asides, and you can talk over her.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Teach her a task",
+          "prompt": "Watch me, I'll show you how I do this.",
+          "action_id": "prompt.send"
+        },
+        {
+          "label": "Link WhatsApp",
+          "prompt": "Help me link WhatsApp so messages send properly.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.19",
+      "date": "2026-12-04",
+      "summary": "Grab the mouse during any app task to show Merope the way; every question has 'I'll show you', and she asks instead of stopping halfway.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Show her a chat",
+          "prompt": "Open my WhatsApp chat with Alwarith.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.18",
+      "date": "2026-12-04",
+      "summary": "Better hearing: add a free Groq key (or ElevenLabs / OpenAI) and Merope transcribes you in the cloud, with this PC as the backup.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Set up free cloud hearing",
+          "prompt": "How do I turn on the free cloud speech recognition?",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.17",
+      "date": "2026-12-04",
+      "summary": "Names heard without their 'A' (Lwarth for Alwarith) now find the right Arabic chat.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Message Alwarith",
+          "prompt": "Send a WhatsApp message to Alwarith saying please update Merope.",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
+      "version": "1.5.16",
+      "date": "2026-12-04",
+      "summary": "If your earbuds connect after Merope starts, the mic now comes back on its own after one silent try.",
+      "permissions": [],
+      "try_this_now": [
+        {
+          "label": "Talk to Merope",
+          "prompt": "Can you hear me?",
+          "action_id": "prompt.send"
+        }
+      ],
+      "highlights": []
+    },
+    {
       "version": "1.5.15",
       "date": "2026-12-04",
       "summary": "Chat with helpers from the top-right corner, link WhatsApp to send without clicking, and Merope learns from every task and gets faster at the ones you repeat.",

@@ -372,7 +372,9 @@ class AgentAssignment(JobsBase):
         self.assertIn("You are Electra", cmd[cmd.index("--append-system-prompt") + 1])
         texts = [s[0] for s in self.app.speaker.said]
         self.assertIn("Electra here. I'm on '" + job["title"] + "'.", texts)
-        self.assertIn("Electra here. I found three practices near you.", texts)
+        # real news is an aside: bridge, verdict first, an offer to go deeper (merope/results.py)
+        self.assertIn("Electra here. About research dentists open on Saturdays: I found three practices near you. "
+                      "Want the details?", texts)
 
 
 class Watchdog(JobsBase):
@@ -456,7 +458,7 @@ class Watchdog(JobsBase):
         row = jobs_ui.job_row(j, cfg=self.app.cfg)
         self.assertTrue(row["keepGoing"])
         self.assertFalse(row["canReply"])
-        self.assertIn("agent-needs-you", self.app.earcons)
+        self.assertIn("needs-decision", self.app.earcons)
         # the tool: retry_job with no id picks the job that asks to keep going
         tools = {}
         self.app.tools = mock.Mock(register=lambda tool: tools.setdefault(tool.name, tool))

@@ -31,8 +31,15 @@ EARCONS = {
     "glow": [("F#6", 0.0, 0.2, 0.5), ("B6", 0.06, 0.22, 0.55)],
     # name calling (merope/wake.py): a soft rising fifth, "I'm listening"
     "wake": [("B5", 0.0, 0.24, 0.42), ("F#6", 0.07, 0.34, 0.5)],
+    # voice hand-off (Grok's status chimes, merope/results.py): a job was handed off, its result is about to be
+    # spoken, it needs your decision, it failed. Language-free, so they work with the screen off.
+    "task-sent": [("B5", 0.0, 0.14, 0.5)],                                     # one soft blip
+    "result-arriving": [("D#6", 0.0, 0.24, 0.6), ("B6", 0.1, 0.38, 0.65)],    # up: something arrives
+    "needs-decision": [("C#6", 0.0, 0.18, 0.6), ("C#6", 0.17, 0.3, 0.55)],    # the same note twice: your turn
+    "error": [("D#6", 0.0, 0.24, 0.55), ("F#5", 0.12, 0.4, 0.6)],             # a falling sixth
 }
 PEAK = 0.11      # earcon peak level (quiet)
+GAIN = {"task-sent": 0.6, "result-arriving": 0.85, "needs-decision": 0.85, "error": 0.8}   # quieter than PEAK
 MAX_S = 0.58     # every cue ends before 0.6 s
 
 
@@ -77,7 +84,7 @@ def synth(name: str) -> np.ndarray | None:
     for i in range(0, buf.size, 1):  # short buffers; plain loop is fine (~25k samples)
         acc += a * (buf[i] - acc)
         y[i] = acc
-    return (y * (PEAK / (np.abs(y).max() + 1e-6))).astype(np.float32)
+    return (y * (PEAK * GAIN.get(name, 1.0) / (np.abs(y).max() + 1e-6))).astype(np.float32)
 
 
 class Mixer:

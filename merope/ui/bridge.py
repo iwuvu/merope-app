@@ -521,6 +521,28 @@ class ConsentQueue(QObject):
             self._invoke(self._push, item)
         return rid, done, box
 
+    def request_async(self, title, detail, allow_label="Allow", can_always=True, live=None) -> tuple:
+        """A consent card that doesn't block: (id, event, box); box["r"] gets "allow" | "always" | "deny" when it is
+        answered or closed (close_card). merope/live_approval.py: a sister's question while she works, which the
+        phone can answer too (first answer wins); live is its id, so the Telegram hook doesn't send it twice."""
+        rid = uuid.uuid4().hex[:10]
+        done, box = threading.Event(), {}
+        self._waits[rid] = (done, box)
+        item = {"id": rid, "title": str(title), "detail": str(detail or ""), "allowLabel": str(allow_label or "Allow"),
+                "canAlways": bool(can_always), "canLater": False, "live": str(live or "")}
+        if _on_gui_thread():
+            self._push(item)
+        else:
+            self._invoke(self._push, item)
+        return rid, done, box
+
+    def close_card(self, rid: str, result: str = "deny"):
+        """Answer (close) a card from any thread."""
+        if _on_gui_thread():
+            self.answer(rid, result)
+        else:
+            self._invoke(self.answer, rid, result)
+
     def close_ask(self, rid: str, text: str = ""):
         """Answer a question card from any thread (voice reply, cancel)."""
         if _on_gui_thread():

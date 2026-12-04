@@ -58,7 +58,7 @@ class SttLoadTests(unittest.TestCase):
         app = Fake()
         with mock.patch("merope.stt.Transcriber", T), mock.patch("merope.audio.Recorder", lambda **kw: "rec"):
             app._load_stt({"model": "small", "device": "auto", "language": None})
-        self.assertIsInstance(app.stt, T)
+        self.assertIsInstance(app.stt.local, T)   # wrapped by stt_cloud.CloudSTT (cloud engines first)
         self.assertEqual(app.recorder, "rec")
         self.assertEqual(app.states[-1], ("idle", ""))
         self.assertIn(("stt_ready", {"ok": True}), app.events)

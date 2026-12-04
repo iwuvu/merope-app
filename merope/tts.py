@@ -16,6 +16,10 @@ Kokoro voice ids passed per line (job agents) still use Kokoro.
 
 engine "eleven": ElevenLabs voices with the user's own key (merope/eleven.py). A line that fails (no key, quota,
 offline) is spoken with Edge, then Kokoro. Word timings come from ElevenLabs' alignment.
+
+Barge-in (merope/bargein.py): every clip that starts playing is noted in `pieces` ({text, start, seconds}) for the
+current burst of speech. heard_report() splits the burst into what the user heard (a piece counts as heard once
+HEARD_RATIO of it has played, Grok's 85%) and what they didn't (the rest, plus everything still queued).
 """
 import queue
 import threading
@@ -31,6 +35,8 @@ SPEED_MIN, SPEED_MAX = 0.75, 1.5
 TAIL_PAD_S = 0.35   # silence after each line so the device buffer drains before the stream closes
 EDGE_DEFAULT = "en-US-AvaMultilingualNeural"
 EDGE_TIMEOUT_S = 12.0
+HEARD_RATIO = 0.85  # a piece counts as heard once this much of it has played (barge-in)
+BURST_GAP_S = 1.0   # quiet longer than this between clips starts a new burst (heard_report covers one burst)
 
 
 def is_edge_voice(v: str) -> bool:
@@ -136,6 +142,7 @@ class Speaker:
         self.playing = False      # True while a line is coming out of the speaker (wake.py's echo guard)
         self.last_end = 0.0       # time.time() the last line stopped playing
         self.recent: list = []    # [(time.time(), text)] of the last spoken lines (echo guard)
+        self.pieces: list = []    # [{text, start, seconds}] of the clips of the current burst (barge-in)
         self.gen = 0  # bumped by interrupt(); stale items are skipped
         self._whole = {}          # first piece -> (the whole line, its estimated seconds): captions and pacing
         self._tails = set()       # later pieces of split lines (no caption of their own)
@@ -239,8 +246,45 @@ class Speaker:
             return True
         return False
 
+    def queued_texts(self) -> list[str]:
+        """Pieces still waiting to be played (synthesized or not), oldest first."""
+        out = []
+        for q in (self._play_q, self._synth_q):
+            with q.mutex:
+                items = list(q.queue)
+            for it in items:
+                if it and it[0] == self.gen and isinstance(it[1], str) and it[1].strip():
+                    out.append(it[1])
+        return out
+
+    def _note_piece(self, text, start, seconds):
+        """A clip was scheduled: remember it for heard_report (a new burst after BURST_GAP_S of quiet)."""
+        now = time.time()
+        pieces = list(getattr(self, "pieces", None) or [])
+        if not getattr(self, "playing", False) and now - float(getattr(self, "last_end", 0) or 0) > BURST_GAP_S                 and all(p["start"] + p["seconds"] <= now for p in pieces):
+            pieces = []
+        pieces.append({"text": str(text), "start": float(start), "seconds": max(0.01, float(seconds))})
+        self.pieces = pieces[-40:]
+
+    def heard_report(self, now: float | None = None, ratio: float = HEARD_RATIO) -> tuple[list, list]:
+        """(heard, unheard) pieces of the current burst: heard once `ratio` of a piece has played; unheard = the
+        rest plus everything still queued. Read it before interrupt() (which forgets the queue)."""
+        now = time.time() if now is None else now
+        heard, unheard = [], []
+        for p in list(getattr(self, "pieces", None) or []):
+            done = (now - p["start"]) / p["seconds"]
+            (heard if done >= ratio else unheard).append(p["text"])
+        return heard, unheard + self.queued_texts()
+
+    def cut(self) -> tuple[list, list]:
+        """Stop where the playback is now (the user talked over her): (heard, unheard), then interrupt()."""
+        report = self.heard_report()
+        self.interrupt()
+        return report
+
     def interrupt(self):
         self.gen += 1
+        self.pieces = []
         self._whole.clear()
         self._tails.clear()
         for q in (self._synth_q, self._play_q):
@@ -399,6 +443,7 @@ class Speaker:
                 except Exception as e:  # noqa: BLE001 - no output device: nothing to wait for
                     print(f"[tts] {e}", flush=True)
                     start = time.time()
+                self._note_piece(text, start, len(samples) / sr if sr else seconds)
                 delay = start - time.time()
                 if delay > 0:           # wait for the clip's turn (overlaps start before the previous one ends)
                     end = time.time() + delay
@@ -422,6 +467,7 @@ class Speaker:
                 except Exception as e:  # noqa: BLE001
                     print(f"[tts] on_play: {e}", flush=True)
             if audio is None and self._sapi:
+                self._note_piece(text, time.time(), seconds)
                 try:
                     self._sapi.setProperty("volume", min(1.0, self.volume))
                     self._sapi.say(text)

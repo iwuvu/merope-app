@@ -10,6 +10,10 @@ No server, no open port: it only makes outgoing HTTPS calls, so it works behind 
               Downloads folder" makes her start a task like it would by voice).
   Approvals   while you use her from Telegram, her permission cards also arrive as Allow/Always/Deny buttons;
               the first answer (phone or PC) wins.
+  Live asks   a sister's question while she works (merope/live_approval.py), when telegram.approvals is on and
+              you are away from the PC (no input for AWAY_S) or used Telegram lately: "Celaeno wants to run: <exact>.
+              Reply 1 to allow, 2 to deny. Expires in 10 minutes." Only "1"/"2" from the owner's own chat count
+              (reply to the message when several wait); the first answer, PC or phone, wins.
   Jobs        a job that finishes, fails or needs you is reported to the chat.
   Two PCs     each Merope has her own bot (Telegram lets one program read a bot). Put both bots in one group:
               "win: ..." / "mac: ..." (her name tag), @mentioning her or replying to her talks to one;
@@ -44,6 +48,8 @@ HIST = ROOT / "data" / "telegram" / "history.jsonl"
 HIST_KEEP = 400            # lines kept on disk
 HIST_CONTEXT = 8           # recent exchanges given to her after a bot switch / restart
 RECENT_S = 30 * 60         # approvals go to the phone while the owner used Telegram in the last 30 min
+AWAY_S = 2 * 60            # no mouse/keyboard for this long: the owner is away (live asks go to the phone)
+LIVE_MAX = 3000            # a live ask longer than this can't be shown whole on the phone: PC only
 MSG_MAX = 3900             # Telegram's limit is 4096 characters
 COMMANDS = [
     ("screen", "See my screen"),
@@ -208,6 +214,8 @@ class Link:
         self._expect: list = []         # telegram turns asked but not started yet
         self._lock = threading.RLock()
         self._consents: dict = {}       # rid -> (chat id, message id)
+        self._live: dict = {}           # message id -> live_approval.Pending sent to the owner's chat
+        self.idle = _idle_seconds       # seconds since the last input on this computer (tests replace it)
         self._job_states: dict = {}
         self.chat_ids: set = set()      # chats the owner used (direct + groups): where notices go
 
@@ -419,6 +427,8 @@ class Link:
             return
         self.last_seen = time.time()
         self.chat_ids.add(chat.get("id"))
+        if text.strip() in ("1", "2") and self._live and private and chat.get("id") == self.cfg.get("owner"):
+            return self.live_reply(chat["id"], text.strip(), (m.get("reply_to_message") or {}).get("message_id"))
         reply_to_me = (m.get("reply_to_message") or {}).get("from", {}).get("id") == self.me.get("id")
         tag = self.cfg["tag"]
         names = [tag.lower(), pc_label(tag).lower(), "@" + self.me.get("username", "").lower()]
@@ -571,9 +581,75 @@ class Link:
     def recent(self) -> bool:
         return bool(self.bot) and bool(self.cfg.get("owner")) and time.time() - self.last_seen < RECENT_S
 
+    def away(self) -> bool:
+        try:
+            return float(self.idle()) >= AWAY_S
+        except Exception:  # noqa: BLE001
+            return False
+
+    def wants_live(self) -> bool:
+        """Send a sister's live question to the phone: telegram.approvals on and the owner away (or on Telegram)."""
+        return bool(self.bot) and bool(self.cfg.get("owner")) and bool(self.cfg.get("approvals")) and \
+            (self.away() or self.recent())
+
+    def offer(self, p):
+        """live_approval.Broker: a sister asks while she works. The exact text, or nothing when it doesn't fit."""
+        if not self.wants_live():
+            return
+        what = f"run: {p.text}" if p.tool in ("Bash", "PowerShell") else f"use {p.tool}: {p.text}"
+        if len(what) > LIVE_MAX:
+            self.send(self.cfg["owner"], f"{p.name} has a question ({p.tool}) too long to show here. Answer it on "
+                                         "the PC (no answer in 10 minutes = no).")
+            return
+        res = self.send(self.cfg["owner"], f"{p.name} wants to {what}\n\nReply 1 to allow, 2 to deny. "
+                                           "Expires in 10 minutes.")
+        if res and res.get("message_id") is not None:
+            with self._lock:
+                self._live[res["message_id"]] = p
+
+    def closed(self, p):
+        """The question was answered (anywhere) or expired: say so under the phone message."""
+        with self._lock:
+            mids = [mid for mid, q in self._live.items() if q is p]
+            for mid in mids:
+                self._live.pop(mid, None)
+        if not mids or p.via == "phone":
+            return
+        note = {"allow": "Allowed on the PC ✅", "always": "Always allowed on the PC ✅", "deny": "Denied on the PC ✋",
+                "expired": "Expired: not allowed", "cancelled": "Cancelled (the job stopped)"}.get(p.verdict,
+                                                                                                "Answered")
+        for mid in mids:
+            try:
+                self.bot.call("editMessageText", chat_id=self.cfg.get("owner"), message_id=mid,
+                              text=f"🔐 {p.name}: {p.tool}\n→ {note}")
+            except Exception:  # noqa: BLE001
+                pass
+
+    def live_reply(self, chat_id, digit: str, reply_to=None):
+        """"1" / "2" from the owner's chat: answer the live question it replies to, or the only one waiting."""
+        with self._lock:
+            if reply_to in self._live:
+                p = self._live[reply_to]
+            elif len(set(map(id, self._live.values()))) == 1:
+                p = next(iter(self._live.values()))
+            else:
+                p = None
+        if p is None:
+            return self.send(chat_id, "Several are waiting: reply 1 or 2 to the message you mean.")
+        verdict = "allow" if digit == "1" else "deny"
+        try:
+            from . import live_approval
+            ok = live_approval.get(self.app).answer(p.id, verdict, "phone")
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            ok = False
+        if not ok:
+            return self.send(chat_id, "That one was already answered (or expired).")
+        return self.send(chat_id, "Allowed ✅" if verdict == "allow" else "Denied ✋")
+
     def on_consent(self, item: dict):
         """A permission card appeared on the PC: also ask on the phone (while the owner is using Telegram)."""
-        if not self.recent():
+        if item.get("live") or not self.recent():   # live asks go through offer() with the exact text
             return
         text = f"🔐 {item.get('title', 'May I?')}\n{item.get('detail', '')}".strip()
         sent = self.notify(text, markup=consent_buttons(item["id"], item.get("canAlways", True)), only_owner=True)
@@ -666,6 +742,17 @@ class Link:
         return "\n".join(rows)
 
 
+def _idle_seconds() -> float:
+    try:
+        if sys.platform == "darwin":
+            from . import winutil_mac as w
+        else:
+            from . import winutil as w
+        return float(w.idle_seconds())
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
 _link: Link | None = None
 
 
@@ -728,6 +815,9 @@ SCHEMA = [
     {"title": "Manage", "rows": [
         {"type": "toggle", "key": "telegram.notify", "default": True,
          "title": "Tell me when a task finishes or needs me"},
+        {"type": "toggle", "key": "telegram.approvals", "default": False,
+         "title": "Approve helpers from my phone when I'm away",
+         "subtitle": "A helper's question comes here too: reply 1 to allow, 2 to deny (10 minutes)"},
         {"type": "button", "label": "Switch bot", "action": "switchBot",
          "title": "Use another saved bot", "subtitle": "Same Merope, same memories, new chat"},
         {"type": "button", "label": "Rename & refresh", "action": "customize",
@@ -841,6 +931,11 @@ def setup(app):
             _orig(item)
             threading.Thread(target=link.on_consent, args=(dict(item),), daemon=True).start()
         cq._push = push
+    try:     # a sister's live question can go to the phone (merope/live_approval.py)
+        from . import live_approval
+        live_approval.get(app).phones.append(link)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     mgr = getattr(app, "jobs", None)
     if mgr is not None:
         mgr.listeners.append(link.on_jobs_changed)

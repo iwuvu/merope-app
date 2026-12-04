@@ -404,6 +404,7 @@ class Driver:
         self.preview_s = float(dcfg.get("preview_s", 0.7))
         self.learn = bool(dcfg.get("learn_from_takeover", True))   # take over and teach (merope/takeover.py)
         self.watch = None                 # takeover.TakeoverWatch while the user may lead
+        self.lead = None                  # takeover.Lead: watch + hook + demo saving (shared with the recipes)
         self.talk = None                  # takeover.CursorTalk: step labels beside the cursor
         self.taught: list[str] = []       # "you showed me: ..." lines
         self.demo_dir = None              # tests: where demo files go (default data/demos)
@@ -1148,28 +1149,20 @@ class Driver:
             return True
         self._halo(step, T.LEAD_LABEL)
         self.rail(line="You're leading, I'm watching. I go on when you stop for a few seconds; Esc stops me.")
-        while not self.watch.idle() and not self.cancelled():
-            time.sleep(0.1)
+        self.lead.follow(self.cancelled)
         self._lesson_done()
         return not self.cancelled()
 
     def _lesson_done(self):
-        w = self.watch
-        if w is None:
+        if self.watch is None:
             return
-        evs = w.finish()
-        if self.blocker is not None:
-            self.blocker.leading = False
+        if self.lead is None or self.lead.watch is not self.watch:
+            self.lead = T.Lead(self.watch, None, self.goal, self.demo_dir)
+            self.lead.blocker = self.blocker
+        n = len(self.lead.lessons)
+        line = self.lead.finish()       # saves data/demos/<goal>-<ts>.json (takeover.Lead, shared with the recipes)
         self.next_shot, self.shot_gray = None, None     # the screen changed under her: look again
-        if not evs:
-            return
-        line = T.summary(evs)
-        try:
-            path = T.save_demo(self.goal, evs, self.demo_dir)
-            print(f"[drive] the user's demo: {path}", flush=True)
-        except Exception:  # noqa: BLE001
-            traceback.print_exc()
-        if line:
+        if len(self.lead.lessons) > n and line.startswith("you showed me: "):
             self.taught.append(line)
             self.log.append(f"(the user took over and {line[4:]}; go on from the screen as it is now)")
             self.vlog.line(taught=line)
@@ -1186,7 +1179,7 @@ class Driver:
         if self.blocker is not None and self.learn:
             try:
                 self.watch = self._make_watch()
-                self.blocker.on_user = self.watch.feed
+                self.lead = T.Lead(self.watch, self.blocker, self.goal, self.demo_dir)   # sets on_user
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
                 self.watch = None
